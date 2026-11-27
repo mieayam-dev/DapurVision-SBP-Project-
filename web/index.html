@@ -1,0 +1,480 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>DapurVision: Rekomendasi Resep dari Foto Bahan</title>
+  <link rel="icon" type="image/png" href="assets/favicon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500;600&family=Geist:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a href="#main-content" class="skip-link">Langsung ke konten utama</a>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a href="#beranda" class="brand" data-nav="beranda" aria-label="DapurVision, kembali ke beranda">
+        <img src="assets/logo.png" alt="" class="brand-logo" width="50" height="28" fetchpriority="high">
+        <span class="brand-name">DapurVision</span>
+      </a>
+
+      <nav class="main-nav" aria-label="Navigasi utama">
+        <span id="nav-indicator" class="nav-indicator" aria-hidden="true"></span>
+        <a href="#beranda" class="nav-link" data-nav="beranda">Beranda</a>
+        <a href="#analisis" class="nav-link" data-nav="analisis">Analisis Bahan</a>
+        <a href="#resep" class="nav-link" data-nav="resep">Resep</a>
+      </nav>
+
+      <div class="header-actions">
+        <button type="button" id="account-btn" class="btn btn-primary btn-sm">Masuk</button>
+        <button
+          type="button"
+          id="mobile-menu-btn"
+          class="btn btn-outline btn-sm mobile-menu-btn"
+          aria-expanded="false"
+          aria-controls="mobile-drawer"
+        >
+          Menu
+        </button>
+      </div>
+    </div>
+
+    <nav id="mobile-drawer" class="mobile-drawer" aria-label="Navigasi seluler" hidden>
+      <div class="container mobile-drawer-inner">
+        <a href="#beranda" class="mobile-nav-link" data-nav="beranda">Beranda</a>
+        <a href="#analisis" class="mobile-nav-link" data-nav="analisis">Analisis Bahan</a>
+        <a href="#resep" class="mobile-nav-link" data-nav="resep">Resep</a>
+      </div>
+    </nav>
+  </header>
+
+  <div id="live-announcer" class="sr-only" aria-live="polite" aria-atomic="true"></div>
+
+  <main id="main-content" tabindex="-1">
+    <!-- View 1: Beranda -->
+    <section id="view-beranda" class="view" data-view="beranda">
+      <div class="container">
+        <div class="hero-grid">
+          <div class="hero-copy">
+            <h1>Ada bahan apa di dapurmu hari ini?</h1>
+            <p class="hero-lead">
+              Unggah foto bahan makanan yang tersedia, periksa atau koreksi daftar bahannya, lalu temukan resep rumahan yang sesuai tanpa mencari satu per satu.
+            </p>
+            <div class="hero-actions">
+              <a href="#analisis" class="btn btn-primary" data-nav="analisis">Mulai analisis bahan</a>
+            </div>
+          </div>
+        </div>
+
+        <section class="workflow-section" aria-labelledby="workflow-heading">
+          <div class="section-header-inline">
+            <h2 id="workflow-heading">Cara kerja</h2>
+            <p class="section-note">Rekomendasi resep muncul otomatis setelah bahan di foto berhasil dikenali.</p>
+          </div>
+
+          <ol class="workflow-strip">
+            <li class="workflow-step">
+              <span class="step-index">01</span>
+              <div class="step-body">
+                <h3>Unggah foto</h3>
+                <p>Ambil atau pilih foto bahan di meja dapur dengan pencahayaan jelas.</p>
+              </div>
+            </li>
+            <li class="workflow-step">
+              <span class="step-index">02</span>
+              <div class="step-body">
+                <h3>Kenali dan koreksi</h3>
+                <p>YOLOv8 mendeteksi bahan pada foto, dan kamu bisa menambah atau mengubah hasilnya.</p>
+              </div>
+            </li>
+            <li class="workflow-step">
+              <span class="step-index">03</span>
+              <div class="step-body">
+                <h3>Terima resep otomatis</h3>
+                <p>Setelah bahan dikenali, sistem menampilkan resep yang cocok beserta filter waktu dan kesulitan.</p>
+              </div>
+            </li>
+          </ol>
+        </section>
+      </div>
+    </section>
+
+    <!-- View 2: Analisis Bahan -->
+    <section id="view-analisis" class="view" data-view="analisis" hidden>
+      <div class="container">
+        <div class="back-bar">
+          <a href="#beranda" class="btn btn-outline btn-sm back-btn" data-nav="beranda">
+            <span aria-hidden="true">&larr;</span>
+            <span>Kembali ke beranda</span>
+          </a>
+        </div>
+
+        <div class="page-head">
+          <div>
+            <h1>Unggah bahan yang kamu punya</h1>
+            <p class="page-sub">Pastikan bahan terlihat jelas dan tidak saling bertumpuk agar mudah dikenali.</p>
+          </div>
+          <div id="backend-status" class="status-tag" role="status">Memeriksa server YOLOv8...</div>
+        </div>
+
+        <div class="analysis-grid">
+          <div class="panel upload-workspace">
+            <div class="panel-head">
+              <h2>Foto bahan</h2>
+              <button type="button" id="clear-photo-btn" class="text-link" hidden>Hapus foto</button>
+            </div>
+
+            <div class="empty-frame preview-frame" id="analysis-dropzone">
+              <div class="frame-corner frame-corner-tl" aria-hidden="true"></div>
+              <div class="frame-corner frame-corner-tr" aria-hidden="true"></div>
+              <div class="frame-corner frame-corner-bl" aria-hidden="true"></div>
+              <div class="frame-corner frame-corner-br" aria-hidden="true"></div>
+
+              <div id="preview-empty" class="preview-empty">
+                <p class="frame-title">Area foto masih kosong</p>
+                <p class="frame-hint">Seret foto ke sini atau pilih file JPG / PNG dari perangkatmu.</p>
+                <label for="analysis-file-input" class="btn btn-outline btn-sm">Pilih foto</label>
+              </div>
+
+              <div id="preview-loaded" class="preview-loaded" hidden>
+                <div class="preview-media-wrap">
+                  <img id="preview-image" src="" alt="Pratinjau foto bahan makanan yang diunggah" width="640" height="480">
+                  <div class="scan-beam" aria-hidden="true"></div>
+                </div>
+                <div class="preview-meta">
+                  <span id="preview-filename" class="preview-filename"></span>
+                  <div class="preview-meta-actions">
+                    <button type="button" id="toggle-annotated-btn" class="text-link" hidden>Tampilkan foto asli</button>
+                    <label for="analysis-file-input" class="text-link">Ganti foto</label>
+                  </div>
+                </div>
+              </div>
+              <input id="analysis-file-input" type="file" accept="image/jpeg,image/png,image/webp,image/*" class="sr-only">
+            </div>
+
+            <div class="upload-controls">
+              <button type="button" id="run-yolo-btn" class="btn btn-primary" disabled>
+                Analisis bahan dengan YOLOv8
+              </button>
+              <p class="control-hint" id="yolo-hint">Pilih foto terlebih dahulu untuk menjalankan deteksi otomatis.</p>
+            </div>
+
+            <div id="analysis-loading" class="state-box state-loading" role="status" hidden>
+              <span class="spinner" aria-hidden="true"></span>
+              <div>
+                <p class="state-title">Menganalisis foto dengan YOLOv8</p>
+                <p class="state-desc">Menunggu hasil deteksi objek dari server lokal.</p>
+              </div>
+            </div>
+
+            <div id="analysis-success" class="state-box state-success" role="status" hidden>
+              <div>
+                <p class="state-title" id="analysis-success-title">Deteksi bahan selesai</p>
+                <p class="state-desc" id="analysis-success-desc"></p>
+              </div>
+            </div>
+
+            <div id="analysis-error" class="state-box state-error" role="alert" hidden>
+              <div>
+                <p class="state-title" id="analysis-error-title">Deteksi otomatis belum dapat dijalankan</p>
+                <p class="state-desc" id="analysis-error-desc"></p>
+              </div>
+              <button type="button" id="retry-yolo-btn" class="btn btn-outline btn-sm">Coba lagi</button>
+            </div>
+          </div>
+
+          <div class="panel ingredients-workspace">
+            <div class="panel-head">
+              <h2>Bahan yang terdeteksi</h2>
+              <div class="panel-head-meta">
+                <button type="button" id="clear-ingredients-btn" class="text-link clear-all-link" hidden>Kosongkan</button>
+                <span id="ingredient-count" class="count-tag">0 bahan</span>
+              </div>
+            </div>
+
+            <div id="ingredients-empty" class="state-box state-empty">
+              <p class="state-title">Belum ada bahan di daftar</p>
+              <p class="state-desc">Unggah foto lalu klik analisis, atau tambahkan bahan yang ada di dapurmu lewat formulir di bawah.</p>
+            </div>
+
+            <ul id="ingredients-list" class="ingredient-list" hidden></ul>
+
+            <form id="manual-ingredient-form" class="manual-form" novalidate>
+              <label for="manual-ingredient-input" class="field-label">Tambah bahan secara manual</label>
+              <div class="manual-form-row">
+                <input
+                  id="manual-ingredient-input"
+                  name="ingredient"
+                  type="text"
+                  class="text-input"
+                  placeholder="Contoh: tomat, wortel, bayam"
+                  autocomplete="off"
+                >
+                <button type="submit" class="btn btn-outline">Tambah</button>
+              </div>
+              <p id="manual-ingredient-error" class="field-error" role="alert" hidden></p>
+            </form>
+
+            <div class="quick-picks">
+              <p class="quick-picks-label">Pilih cepat bahan umum</p>
+              <div id="quick-picks-list" class="quick-picks-list"></div>
+            </div>
+
+            <div class="workspace-footer">
+              <p class="workspace-note">Periksa daftar bahan hasil deteksi di atas, tambah atau ubah bila perlu, lalu klik tombol di bawah untuk menyusun rekomendasi resep dengan AI.</p>
+              <button type="button" id="find-recipes-btn" class="btn btn-primary" disabled>
+                Buat rekomendasi resep
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- View 3: Rekomendasi Resep -->
+    <section id="view-resep" class="view" data-view="resep" hidden>
+      <div class="container">
+        <div class="back-bar">
+          <a href="#analisis" class="btn btn-outline btn-sm back-btn" data-nav="analisis">
+            <span aria-hidden="true">&larr;</span>
+            <span>Kembali ke analisis bahan</span>
+          </a>
+        </div>
+
+        <div class="page-head">
+          <div>
+            <h1 id="recipes-heading">Resep yang cocok untuk bahanmu</h1>
+            <p id="active-ingredients-summary" class="page-sub">
+              Unggah foto bahan dapur terlebih dahulu agar sistem mengenali bahan dan menampilkan resep yang sesuai.
+            </p>
+            <p id="recipes-provider-note" class="provider-note" hidden></p>
+          </div>
+          <div class="recipes-head-actions">
+            <button type="button" id="regenerate-recipes-btn" class="btn btn-outline btn-sm" hidden>Buat ulang resep</button>
+            <a href="#analisis" class="btn btn-outline btn-sm" data-nav="analisis">Koreksi bahan</a>
+          </div>
+        </div>
+
+        <div id="recipes-locked" class="locked-panel">
+          <div class="locked-panel-body">
+            <h2>Belum ada bahan dapur yang dikenali</h2>
+            <p class="locked-panel-desc">
+              Daftar resep belum ditampilkan sebelum sistem mengenali bahan dari foto dapurmu. Unggah foto dan jalankan deteksi YOLOv8, maka rekomendasi resep akan langsung muncul di sini.
+            </p>
+            <a href="#analisis" class="btn btn-primary" data-nav="analisis">Unggah foto bahan</a>
+          </div>
+        </div>
+
+        <div id="recipes-loading" class="state-box state-loading recipes-state-wrap" role="status" hidden>
+          <span class="spinner" aria-hidden="true"></span>
+          <div>
+            <p class="state-title">Menyusun rekomendasi resep otomatis</p>
+            <p class="state-desc">AI sedang membuat 3 pilihan menu berdasarkan bahan yang dikenali.</p>
+          </div>
+        </div>
+
+        <div id="recipes-ai-error" class="state-box state-error recipes-state-wrap" role="alert" hidden>
+          <div>
+            <p class="state-title" id="recipes-ai-error-title">Gagal membuat rekomendasi resep</p>
+            <p class="state-desc" id="recipes-ai-error-desc"></p>
+          </div>
+          <button type="button" id="retry-recipes-btn" class="btn btn-outline btn-sm">Coba lagi</button>
+        </div>
+
+        <div id="recipes-layout" class="recipes-layout" hidden>
+          <aside class="filter-panel" aria-label="Filter resep">
+            <div class="filter-head">
+              <h2>Filter resep</h2>
+              <button type="button" id="reset-filters-btn" class="text-link">Reset</button>
+            </div>
+
+            <fieldset class="filter-group">
+              <legend>Kriteria</legend>
+              <label class="check-row">
+                <input type="checkbox" id="filter-available">
+                <span>Bahan utama tersedia</span>
+              </label>
+              <label class="check-row">
+                <input type="checkbox" id="filter-under-30">
+                <span>Waktu di bawah 30 menit</span>
+              </label>
+              <label class="check-row">
+                <input type="checkbox" id="filter-easy">
+                <span>Mudah dibuat</span>
+              </label>
+              <label class="check-row">
+                <input type="checkbox" id="filter-saved">
+                <span>Hanya resep tersimpan</span>
+              </label>
+            </fieldset>
+
+            <fieldset class="filter-group">
+              <legend>Bahan tambahan di dapur</legend>
+              <p class="filter-hint">Tandai bumbu dasar yang biasanya sudah tersedia.</p>
+              <div id="pantry-filter-list" class="pantry-list"></div>
+            </fieldset>
+          </aside>
+
+          <div class="recipes-content">
+            <div class="recipes-toolbar">
+              <label for="recipe-search" class="sr-only">Cari nama resep atau bahan</label>
+              <input
+                id="recipe-search"
+                type="search"
+                class="text-input search-input"
+                placeholder="Cari resep atau bahan..."
+              >
+              <p id="recipes-result-count" class="result-count" role="status"></p>
+            </div>
+
+            <div id="recipes-grid" class="recipe-grid"></div>
+
+            <div id="recipes-empty" class="state-box state-empty" hidden>
+              <p class="state-title">Tidak ada resep yang sesuai dengan filter</p>
+              <p class="state-desc">Longgarkan salah satu kriteria filter atau tambahkan bahan lain pada halaman Analisis Bahan.</p>
+              <button type="button" id="empty-reset-btn" class="btn btn-outline btn-sm">Reset semua filter</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- View 4: Detail Resep -->
+    <section id="view-detail" class="view" data-view="detail" hidden>
+      <div class="container">
+        <div class="detail-nav-row">
+          <button type="button" id="back-to-recipes-btn" class="btn btn-outline btn-sm back-btn">
+            <span aria-hidden="true">&larr;</span>
+            <span>Kembali ke daftar resep</span>
+          </button>
+          <button type="button" id="save-recipe-btn" class="btn btn-outline btn-sm" aria-pressed="false">Simpan resep</button>
+        </div>
+
+        <article class="detail-grid" aria-labelledby="detail-title">
+          <div class="detail-summary">
+            <p id="detail-match-label" class="match-tag" hidden></p>
+            <h1 id="detail-title"></h1>
+            <p id="detail-subtitle" class="detail-subtitle"></p>
+
+            <dl class="detail-meta-grid">
+              <div class="meta-box">
+                <dt>Durasi</dt>
+                <dd id="detail-time"></dd>
+              </div>
+              <div class="meta-box">
+                <dt>Porsi</dt>
+                <dd id="detail-servings"></dd>
+              </div>
+              <div class="meta-box">
+                <dt>Tingkat</dt>
+                <dd id="detail-difficulty"></dd>
+              </div>
+            </dl>
+
+            <div class="video-panel" aria-labelledby="detail-video-heading">
+              <div class="video-panel-head">
+                <h2 id="detail-video-heading" class="video-panel-title">Video tutorial YouTube</h2>
+                <a
+                  id="detail-youtube-link"
+                  href="https://www.youtube.com"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="text-link video-ext-link"
+                >
+                  Buka di YouTube <span aria-hidden="true">&#8599;</span>
+                </a>
+              </div>
+
+              <div id="detail-video-embed-wrap" class="video-embed-wrap" hidden>
+                <iframe
+                  id="detail-video-iframe"
+                  width="560"
+                  height="315"
+                  title="Video tutorial memasak di YouTube"
+                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                  referrerpolicy="strict-origin-when-cross-origin"
+                  allowfullscreen
+                ></iframe>
+              </div>
+
+              <p id="detail-video-caption" class="video-caption"></p>
+            </div>
+          </div>
+
+          <section class="panel detail-ingredients" aria-labelledby="detail-ingredients-heading">
+            <h2 id="detail-ingredients-heading">Bahan-bahan</h2>
+            <ul id="detail-ingredients-list" class="spec-list"></ul>
+            <div id="detail-tips-box" class="tips-box" hidden>
+              <h3 class="tips-title">Tips dapur</h3>
+              <p id="detail-tips-text" class="tips-text"></p>
+            </div>
+          </section>
+
+          <section class="panel detail-steps" aria-labelledby="detail-steps-heading">
+            <h2 id="detail-steps-heading">Langkah memasak lengkap</h2>
+            <p class="steps-hint">Klik langkah untuk menandai tahap yang sudah selesai dikerjakan.</p>
+            <div class="steps-scroll-wrap">
+              <ol id="detail-steps-list" class="steps-list"></ol>
+            </div>
+          </section>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <!-- Modal Masuk -->
+  <dialog id="login-dialog" class="modal-dialog" aria-labelledby="login-title">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2 id="login-title">Masuk ke DapurVision</h2>
+        <button type="button" id="close-login-btn" class="icon-close-btn" aria-label="Tutup jendela masuk">
+          <span aria-hidden="true">&times;</span>
+        </button>
+      </div>
+
+      <div id="login-form-wrap">
+        <p class="modal-desc">
+          Masuk dengan nama panggilan untuk menyimpan daftar resep favorit di peramban ini. Autentikasi server belum dihubungkan pada prototipe ini.
+        </p>
+
+        <form id="login-form" novalidate>
+          <div class="field-group">
+            <label for="login-name" class="field-label">Nama panggilan</label>
+            <input id="login-name" name="name" type="text" class="text-input" placeholder="Nama kamu" autocomplete="name" required>
+            <p id="login-name-error" class="field-error" role="alert" hidden></p>
+          </div>
+
+          <div class="field-group">
+            <label for="login-email" class="field-label">Email</label>
+            <input id="login-email" name="email" type="email" class="text-input" placeholder="nama@contoh.com" autocomplete="email" required>
+            <p id="login-email-error" class="field-error" role="alert" hidden></p>
+          </div>
+
+          <div class="modal-actions">
+            <button type="button" id="cancel-login-btn" class="btn btn-ghost">Batal</button>
+            <button type="submit" class="btn btn-primary">Lanjutkan</button>
+          </div>
+        </form>
+      </div>
+
+      <div id="account-signed-in" hidden>
+        <p class="modal-desc">
+          Saat ini masuk sebagai <strong id="account-display-name"></strong> (<span id="account-display-email"></span>).
+        </p>
+        <p class="modal-desc">
+          Resep tersimpan pada peramban ini: <strong id="account-saved-count">0</strong> resep.
+        </p>
+        <div class="modal-actions">
+          <button type="button" id="logout-btn" class="btn btn-outline">Keluar</button>
+          <button type="button" id="done-account-btn" class="btn btn-primary">Tutup</button>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
+  <script src="recipes.js" defer></script>
+  <script src="app.js" defer></script>
+</body>
+</html>
