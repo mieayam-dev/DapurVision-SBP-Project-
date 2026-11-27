@@ -1,0 +1,11 @@
+.env
+.venv/
+__pycache__/
+*.pyc
+models/*.pt
+yolov8n.pt
+input_images/
+output/
+runs/
+runs_dapurvision/
+datasets/

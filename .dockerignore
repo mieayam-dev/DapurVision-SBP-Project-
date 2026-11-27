@@ -1,0 +1,14 @@
+.env
+.venv/
+__pycache__/
+*.pyc
+docs/
+figma-plugin/
+training/
+input_images/
+output/
+runs/
+runs_dapurvision/
+datasets/
+yolov8n.pt
+main.py
