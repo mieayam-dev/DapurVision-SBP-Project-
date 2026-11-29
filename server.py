@@ -858,6 +858,9 @@ class DapurVisionHandler(SimpleHTTPRequestHandler):
                 },
             )
             return
+        if self.path == "/api/auth/me":
+            self._handle_auth_me()
+            return
         super().do_GET()
 
     def do_POST(self):
@@ -867,7 +870,70 @@ class DapurVisionHandler(SimpleHTTPRequestHandler):
         if self.path == "/api/recipes/generate":
             self._handle_generate_recipes()
             return
+        if self.path == "/api/auth/register":
+            self._handle_auth_register()
+            return
+        if self.path == "/api/auth/login":
+            self._handle_auth_login()
+            return
         self._send_json(404, {"error": "Endpoint tidak ditemukan."})
+
+    def _handle_auth_register(self):
+        try:
+            load_dotenv()
+            from api._db import register_user
+
+            payload, err = self._read_json_body(32 * 1024)
+            if err:
+                self._send_json(400, {"error": err})
+                return
+            result, error_msg, status = register_user(
+                payload.get("firstName"),
+                payload.get("lastName"),
+                payload.get("username"),
+                payload.get("password"),
+            )
+            if error_msg:
+                self._send_json(status, {"error": error_msg})
+                return
+            self._send_json(status, result)
+        except Exception as exc:
+            self._send_json(500, {"error": f"Gagal mendaftarkan akun: {exc}"})
+
+    def _handle_auth_login(self):
+        try:
+            load_dotenv()
+            from api._db import authenticate_user
+
+            payload, err = self._read_json_body(32 * 1024)
+            if err:
+                self._send_json(400, {"error": err})
+                return
+            result, error_msg, status = authenticate_user(
+                payload.get("username"),
+                payload.get("password"),
+            )
+            if error_msg:
+                self._send_json(status, {"error": error_msg})
+                return
+            self._send_json(status, result)
+        except Exception as exc:
+            self._send_json(500, {"error": f"Gagal masuk ke akun: {exc}"})
+
+    def _handle_auth_me(self):
+        try:
+            load_dotenv()
+            from api._db import get_storage_mode, get_user_from_token
+
+            auth_header = self.headers.get("Authorization", "")
+            token = auth_header[7:].strip() if auth_header.lower().startswith("bearer ") else ""
+            user = get_user_from_token(token)
+            if not user:
+                self._send_json(401, {"error": "Sesi tidak valid atau sudah berakhir."})
+                return
+            self._send_json(200, {"user": user, "storage": get_storage_mode()})
+        except Exception as exc:
+            self._send_json(500, {"error": f"Gagal memeriksa sesi akun: {exc}"})
 
     def _handle_detect(self):
         try:
