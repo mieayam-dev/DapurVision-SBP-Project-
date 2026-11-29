@@ -4,17 +4,9 @@ __pycache__/
 *.pyc
 models/
 docs/
-figma-plugin/
 training/
-input_images/
-output/
 runs/
 runs_dapurvision/
 datasets/
-yolov8n.pt
-main.py
 server.py
-app.py
-Dockerfile
-packages.txt
 requirements-local.txt
