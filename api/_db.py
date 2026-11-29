@@ -85,6 +85,19 @@ def ensure_schema():
                 )
                 """
             )
+            cur.execute(
+                """
+                CREATE TABLE IF NOT EXISTS saved_recipes (
+                    id SERIAL PRIMARY KEY,
+                    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    recipe_id TEXT NOT NULL,
+                    title TEXT NOT NULL,
+                    recipe_json TEXT NOT NULL,
+                    saved_at TEXT NOT NULL,
+                    UNIQUE(user_id, recipe_id)
+                )
+                """
+            )
         else:
             cur.execute(
                 """
@@ -95,6 +108,20 @@ def ensure_schema():
                     username TEXT UNIQUE NOT NULL,
                     password_hash TEXT NOT NULL,
                     created_at TEXT NOT NULL
+                )
+                """
+            )
+            cur.execute(
+                """
+                CREATE TABLE IF NOT EXISTS saved_recipes (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id INTEGER NOT NULL,
+                    recipe_id TEXT NOT NULL,
+                    title TEXT NOT NULL,
+                    recipe_json TEXT NOT NULL,
+                    saved_at TEXT NOT NULL,
+                    UNIQUE(user_id, recipe_id),
+                    FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
                 )
                 """
             )
@@ -299,3 +326,85 @@ def get_user_from_token(token):
     if not row:
         return None
     return _row_to_user(row)
+
+
+def list_saved_recipes(user_id):
+    ensure_schema()
+    conn, kind = _connect()
+    try:
+        cur = conn.cursor()
+        ph = "%s" if kind == "postgres" else "?"
+        cur.execute(
+            f"SELECT recipe_json FROM saved_recipes WHERE user_id = {ph} ORDER BY saved_at DESC",
+            (int(user_id),),
+        )
+        rows = cur.fetchall()
+    finally:
+        conn.close()
+
+    recipes = []
+    for row in rows:
+        try:
+            item = json.loads(row[0])
+            if isinstance(item, dict) and item.get("id"):
+                recipes.append(item)
+        except Exception:
+            continue
+    return recipes
+
+
+def save_user_recipe(user_id, recipe):
+    if not isinstance(recipe, dict) or not str(recipe.get("id", "")).strip():
+        return False, "Data resep tidak valid."
+    recipe_id = str(recipe["id"]).strip()
+    title = str(recipe.get("title", "Resep")).strip() or "Resep"
+    recipe_json = json.dumps(recipe, ensure_ascii=False)
+    saved_at = datetime.datetime.now(datetime.timezone.utc).isoformat()
+
+    ensure_schema()
+    conn, kind = _connect()
+    try:
+        cur = conn.cursor()
+        if kind == "postgres":
+            cur.execute(
+                """
+                INSERT INTO saved_recipes (user_id, recipe_id, title, recipe_json, saved_at)
+                VALUES (%s, %s, %s, %s, %s)
+                ON CONFLICT (user_id, recipe_id)
+                DO UPDATE SET title = EXCLUDED.title, recipe_json = EXCLUDED.recipe_json, saved_at = EXCLUDED.saved_at
+                """,
+                (int(user_id), recipe_id, title, recipe_json, saved_at),
+            )
+        else:
+            cur.execute(
+                """
+                INSERT INTO saved_recipes (user_id, recipe_id, title, recipe_json, saved_at)
+                VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(user_id, recipe_id)
+                DO UPDATE SET title = excluded.title, recipe_json = excluded.recipe_json, saved_at = excluded.saved_at
+                """,
+                (int(user_id), recipe_id, title, recipe_json, saved_at),
+            )
+        conn.commit()
+    finally:
+        conn.close()
+    return True, None
+
+
+def delete_user_recipe(user_id, recipe_id):
+    rid = str(recipe_id or "").strip()
+    if not rid:
+        return False
+    ensure_schema()
+    conn, kind = _connect()
+    try:
+        cur = conn.cursor()
+        ph = "%s" if kind == "postgres" else "?"
+        cur.execute(
+            f"DELETE FROM saved_recipes WHERE user_id = {ph} AND recipe_id = {ph}",
+            (int(user_id), rid),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    return True

@@ -1864,6 +1864,17 @@ p {
   box-shadow: 0 2px 6px rgba(19, 34, 26, 0.06);
 }
 
+.auth-notice {
+  padding: 11px 13px;
+  margin-bottom: 14px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border-control);
+  background-color: var(--brand-tint);
+  color: var(--brand-ink);
+  font-size: 0.86rem;
+  font-weight: 500;
+}
+
 .auth-alert {
   padding: 11px 13px;
   margin-bottom: 14px;

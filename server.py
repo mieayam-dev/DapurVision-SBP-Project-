@@ -861,6 +861,9 @@ class DapurVisionHandler(SimpleHTTPRequestHandler):
         if self.path == "/api/auth/me":
             self._handle_auth_me()
             return
+        if self.path.split("?", 1)[0] == "/api/recipes/saved":
+            self._handle_saved_recipes("GET")
+            return
         super().do_GET()
 
     def do_POST(self):
@@ -876,7 +879,62 @@ class DapurVisionHandler(SimpleHTTPRequestHandler):
         if self.path == "/api/auth/login":
             self._handle_auth_login()
             return
+        if self.path.split("?", 1)[0] == "/api/recipes/saved":
+            self._handle_saved_recipes("POST")
+            return
         self._send_json(404, {"error": "Endpoint tidak ditemukan."})
+
+    def do_DELETE(self):
+        if self.path.split("?", 1)[0] == "/api/recipes/saved":
+            self._handle_saved_recipes("DELETE")
+            return
+        self._send_json(404, {"error": "Endpoint tidak ditemukan."})
+
+    def _handle_saved_recipes(self, method):
+        try:
+            load_dotenv()
+            from api._db import delete_user_recipe, get_user_from_token, list_saved_recipes, save_user_recipe
+
+            auth_header = self.headers.get("Authorization", "")
+            token = auth_header[7:].strip() if auth_header.lower().startswith("bearer ") else ""
+            user = get_user_from_token(token)
+            if not user:
+                self._send_json(
+                    401,
+                    {"error": "Silakan daftar atau masuk terlebih dahulu untuk menyimpan resep."},
+                )
+                return
+
+            if method == "GET":
+                self._send_json(200, {"recipes": list_saved_recipes(user["id"])})
+                return
+
+            if method == "POST":
+                payload, err = self._read_json_body(256 * 1024)
+                if err:
+                    self._send_json(400, {"error": err})
+                    return
+                ok, save_err = save_user_recipe(user["id"], payload.get("recipe"))
+                if not ok:
+                    self._send_json(400, {"error": save_err})
+                    return
+                self._send_json(200, {"ok": True})
+                return
+
+            parsed = urllib.parse.urlparse(self.path)
+            qs = urllib.parse.parse_qs(parsed.query)
+            recipe_id = (qs.get("id") or [""])[0]
+            if not recipe_id:
+                payload, err = self._read_json_body(32 * 1024)
+                if not err and isinstance(payload, dict):
+                    recipe_id = str(payload.get("recipeId", "")).strip()
+            if not recipe_id:
+                self._send_json(400, {"error": "ID resep tidak ditemukan."})
+                return
+            delete_user_recipe(user["id"], recipe_id)
+            self._send_json(200, {"ok": True})
+        except Exception as exc:
+            self._send_json(500, {"error": f"Gagal memproses resep tersimpan: {exc}"})
 
     def _handle_auth_register(self):
         try:
