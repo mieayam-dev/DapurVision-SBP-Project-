@@ -1951,6 +1951,74 @@ p {
   color: var(--brand-ink);
 }
 
+.account-saved-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.account-saved-title {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--ink-primary);
+}
+
+.account-saved-empty {
+  margin-bottom: 8px;
+  font-size: 0.86rem;
+}
+
+.account-saved-list {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0 4px 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 230px;
+  overflow-y: auto;
+}
+
+.account-saved-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  background-color: var(--bg-page);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-control);
+}
+
+.account-saved-info {
+  min-width: 0;
+  flex: 1;
+}
+
+.account-saved-name {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--ink-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.account-saved-meta {
+  margin-top: 2px;
+  font-size: 0.78rem;
+  color: var(--ink-secondary);
+}
+
+.account-saved-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
 .modal-actions {
   display: flex;
   justify-content: flex-end;

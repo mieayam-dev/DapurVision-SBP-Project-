@@ -610,9 +610,21 @@
           <p class="account-profile-name" id="account-display-name"></p>
           <p class="account-profile-handle" id="account-display-username"></p>
         </div>
-        <p class="modal-desc">
-          Resep tersimpan di akun kamu: <strong id="account-saved-count">0</strong> resep.
+
+        <div class="account-saved-head">
+          <p class="account-saved-title">
+            Resep tersimpan (<strong id="account-saved-count">0</strong>)
+          </p>
+          <button type="button" id="account-open-saved-page" class="text-link auth-inline-link" hidden>
+            Lihat di halaman Resep
+          </button>
+        </div>
+
+        <p id="account-saved-empty" class="modal-desc account-saved-empty">
+          Belum ada resep yang disimpan. Buka salah satu resep lalu klik tombol Simpan resep.
         </p>
+        <ul id="account-saved-list" class="account-saved-list" hidden></ul>
+
         <div class="modal-actions">
           <button type="button" id="logout-btn" class="btn btn-outline">Keluar</button>
           <button type="button" id="done-account-btn" class="btn btn-primary">Tutup</button>
