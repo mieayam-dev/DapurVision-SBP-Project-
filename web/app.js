@@ -156,6 +156,9 @@
     accountDisplayName: document.getElementById("account-display-name"),
     accountDisplayUsername: document.getElementById("account-display-username"),
     accountSavedCount: document.getElementById("account-saved-count"),
+    accountSavedEmpty: document.getElementById("account-saved-empty"),
+    accountSavedList: document.getElementById("account-saved-list"),
+    accountOpenSavedPage: document.getElementById("account-open-saved-page"),
     logoutBtn: document.getElementById("logout-btn"),
     doneAccountBtn: document.getElementById("done-account-btn")
   };
@@ -1026,7 +1029,7 @@
     const hasIngredients = state.ingredients.length > 0;
     const hasGenerated = state.generatedRecipes.length > 0;
     const savedList = Object.values(state.savedRecipesMap);
-    const hasRecipesToDisplay = hasGenerated || (state.filters.savedOnly && savedList.length > 0);
+    const hasRecipesToDisplay = hasGenerated || savedList.length > 0;
 
     els.recipesLoading.hidden = !state.recipesLoading;
     els.recipesAiError.hidden = state.recipesLoading || !state.recipesError;
@@ -1040,18 +1043,18 @@
     els.recipesLayout.hidden = state.recipesLoading || !hasRecipesToDisplay;
     els.regenerateRecipesBtn.hidden = !hasIngredients || state.recipesLoading;
 
-    if (hasIngredients) {
+    if (hasIngredients && hasGenerated && !state.filters.savedOnly) {
       els.activeSummary.textContent = `Bahan aktif: ${state.ingredients
         .map((i) => i.name)
         .join(", ")}`;
     } else if (hasRecipesToDisplay) {
-      els.activeSummary.textContent = "Menampilkan resep yang tersimpan di peramban ini.";
+      els.activeSummary.textContent = "Menampilkan resep yang tersimpan di akun kamu.";
     } else {
       els.activeSummary.textContent =
         "Unggah foto bahan dapur terlebih dahulu agar sistem mengenali bahan dan menyusun resep otomatis.";
     }
 
-    if (hasGenerated && !state.recipesLoading && state.recipesProviderLabel) {
+    if (hasGenerated && !state.recipesLoading && state.recipesProviderLabel && !state.filters.savedOnly) {
       const staleNote = state.recipesStale
         ? " | Daftar bahan berubah, klik Buat ulang resep untuk memperbarui."
         : "";
@@ -1067,7 +1070,7 @@
     }
 
     const userKeys = getUserIngredientKeySet();
-    const sourceList = state.filters.savedOnly ? savedList : state.generatedRecipes;
+    const sourceList = state.filters.savedOnly || !hasGenerated ? savedList : state.generatedRecipes;
     const query = normalizeIngredient(state.filters.search);
     const scored = sourceList
       .map((recipe) => ({
@@ -1419,6 +1422,62 @@
     }
   }
 
+  function renderAccountSavedList() {
+    if (!els.accountSavedList || !els.accountSavedEmpty) return;
+    const savedList = Object.values(state.savedRecipesMap);
+    els.accountSavedCount.textContent = String(savedList.length);
+    els.accountSavedEmpty.hidden = savedList.length > 0;
+    els.accountSavedList.hidden = savedList.length === 0;
+    if (els.accountOpenSavedPage) {
+      els.accountOpenSavedPage.hidden = savedList.length === 0;
+    }
+
+    els.accountSavedList.textContent = "";
+    savedList.forEach((recipe) => {
+      const li = document.createElement("li");
+      li.className = "account-saved-row";
+
+      const info = document.createElement("div");
+      info.className = "account-saved-info";
+
+      const title = document.createElement("p");
+      title.className = "account-saved-name";
+      title.textContent = recipe.title;
+
+      const meta = document.createElement("p");
+      meta.className = "account-saved-meta";
+      meta.textContent = `${recipe.durationMinutes} menit, ${recipe.difficulty}, ${recipe.servings}`;
+
+      info.append(title, meta);
+
+      const actions = document.createElement("div");
+      actions.className = "account-saved-actions";
+
+      const openBtn = document.createElement("button");
+      openBtn.type = "button";
+      openBtn.className = "btn btn-primary btn-sm";
+      openBtn.textContent = "Buka";
+      openBtn.addEventListener("click", () => {
+        els.loginDialog.close();
+        navigateTo("detail", recipe.id);
+      });
+
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "row-btn row-btn-danger";
+      delBtn.textContent = "Hapus";
+      delBtn.setAttribute("aria-label", `Hapus resep tersimpan ${recipe.title}`);
+      delBtn.addEventListener("click", async () => {
+        await removeSavedRecipeForAccount(recipe.id);
+        announce(`${recipe.title} dihapus dari resep tersimpan.`);
+      });
+
+      actions.append(openBtn, delBtn);
+      li.append(info, actions);
+      els.accountSavedList.appendChild(li);
+    });
+  }
+
   function renderAccountUI() {
     if (state.account && state.account.user) {
       const u = state.account.user;
@@ -1429,7 +1488,7 @@
       els.accountSignedIn.hidden = false;
       els.accountDisplayName.textContent = fullName;
       els.accountDisplayUsername.textContent = `@${u.username}`;
-      els.accountSavedCount.textContent = String(Object.keys(state.savedRecipesMap).length);
+      renderAccountSavedList();
     } else {
       els.accountBtn.textContent = "Masuk";
       els.loginFormWrap.hidden = false;
@@ -1648,6 +1707,15 @@
     els.cancelLoginBtn.addEventListener("click", closeAuthModal);
     els.cancelRegisterBtn.addEventListener("click", closeAuthModal);
     els.doneAccountBtn.addEventListener("click", closeAuthModal);
+
+    if (els.accountOpenSavedPage) {
+      els.accountOpenSavedPage.addEventListener("click", () => {
+        state.filters.savedOnly = true;
+        els.filterSaved.checked = true;
+        els.loginDialog.close();
+        navigateTo("resep");
+      });
+    }
 
     els.authTabLogin.addEventListener("click", () => setAuthMode("login"));
     els.authTabRegister.addEventListener("click", () => setAuthMode("register"));
