@@ -424,45 +424,191 @@
     </section>
   </main>
 
-  <!-- Modal Masuk -->
+  <!-- Modal Masuk & Daftar -->
   <dialog id="login-dialog" class="modal-dialog" aria-labelledby="login-title">
     <div class="modal-card">
       <div class="modal-head">
         <h2 id="login-title">Masuk ke DapurVision</h2>
-        <button type="button" id="close-login-btn" class="icon-close-btn" aria-label="Tutup jendela masuk">
+        <button type="button" id="close-login-btn" class="icon-close-btn" aria-label="Tutup jendela akun">
           <span aria-hidden="true">&times;</span>
         </button>
       </div>
 
       <div id="login-form-wrap">
-        <p class="modal-desc">
-          Masuk dengan nama panggilan untuk menyimpan daftar resep favorit di peramban ini. Autentikasi server belum dihubungkan pada prototipe ini.
-        </p>
+        <div class="auth-tabs" role="tablist" aria-label="Mode akun">
+          <button
+            type="button"
+            id="auth-tab-login"
+            class="auth-tab-btn"
+            role="tab"
+            aria-selected="true"
+            aria-controls="login-form"
+          >
+            Masuk
+          </button>
+          <button
+            type="button"
+            id="auth-tab-register"
+            class="auth-tab-btn"
+            role="tab"
+            aria-selected="false"
+            aria-controls="register-form"
+          >
+            Daftar
+          </button>
+        </div>
+
+        <p id="auth-server-error" class="auth-alert" role="alert" hidden></p>
 
         <form id="login-form" novalidate>
+          <p class="modal-desc">
+            Masuk memakai username dan kata sandi akun DapurVision kamu.
+          </p>
+
           <div class="field-group">
-            <label for="login-name" class="field-label">Nama panggilan</label>
-            <input id="login-name" name="name" type="text" class="text-input" placeholder="Nama kamu" autocomplete="name" required>
-            <p id="login-name-error" class="field-error" role="alert" hidden></p>
+            <label for="login-username" class="field-label">Username</label>
+            <input
+              id="login-username"
+              name="username"
+              type="text"
+              class="text-input"
+              placeholder="Contoh: aldi_dapur"
+              autocomplete="username"
+              autocapitalize="none"
+              spellcheck="false"
+              required
+            >
+            <p id="login-username-error" class="field-error" role="alert" hidden></p>
           </div>
 
           <div class="field-group">
-            <label for="login-email" class="field-label">Email</label>
-            <input id="login-email" name="email" type="email" class="text-input" placeholder="nama@contoh.com" autocomplete="email" required>
-            <p id="login-email-error" class="field-error" role="alert" hidden></p>
+            <label for="login-password" class="field-label">Kata sandi</label>
+            <div class="password-input-wrap">
+              <input
+                id="login-password"
+                name="password"
+                type="password"
+                class="text-input"
+                placeholder="Masukkan kata sandi"
+                autocomplete="current-password"
+                required
+              >
+              <button
+                type="button"
+                id="toggle-login-password"
+                class="password-toggle-btn"
+                aria-label="Tampilkan kata sandi"
+              >
+                Lihat
+              </button>
+            </div>
+            <p id="login-password-error" class="field-error" role="alert" hidden></p>
           </div>
 
           <div class="modal-actions">
             <button type="button" id="cancel-login-btn" class="btn btn-ghost">Batal</button>
-            <button type="submit" class="btn btn-primary">Lanjutkan</button>
+            <button type="submit" id="login-submit-btn" class="btn btn-primary">Masuk</button>
           </div>
+
+          <p class="auth-switch-note">
+            Belum punya akun?
+            <button type="button" id="switch-to-register-btn" class="text-link auth-inline-link">Daftar di sini</button>
+          </p>
+        </form>
+
+        <form id="register-form" novalidate hidden>
+          <p class="modal-desc">
+            Buat akun baru tanpa email. Cukup isi nama lengkap, username unik, dan kata sandi.
+          </p>
+
+          <div class="field-row-2">
+            <div class="field-group">
+              <label for="reg-first-name" class="field-label">Nama depan</label>
+              <input
+                id="reg-first-name"
+                name="firstName"
+                type="text"
+                class="text-input"
+                placeholder="Contoh: Aldi"
+                autocomplete="given-name"
+                required
+              >
+              <p id="reg-first-name-error" class="field-error" role="alert" hidden></p>
+            </div>
+
+            <div class="field-group">
+              <label for="reg-last-name" class="field-label">Nama belakang</label>
+              <input
+                id="reg-last-name"
+                name="lastName"
+                type="text"
+                class="text-input"
+                placeholder="Contoh: Pratama"
+                autocomplete="family-name"
+                required
+              >
+              <p id="reg-last-name-error" class="field-error" role="alert" hidden></p>
+            </div>
+          </div>
+
+          <div class="field-group">
+            <label for="reg-username" class="field-label">Username</label>
+            <input
+              id="reg-username"
+              name="username"
+              type="text"
+              class="text-input"
+              placeholder="Contoh: aldi_dapur"
+              autocomplete="username"
+              autocapitalize="none"
+              spellcheck="false"
+              required
+            >
+            <p class="field-hint">3 sampai 24 karakter (huruf kecil, angka, titik, atau garis bawah).</p>
+            <p id="reg-username-error" class="field-error" role="alert" hidden></p>
+          </div>
+
+          <div class="field-group">
+            <label for="reg-password" class="field-label">Kata sandi</label>
+            <div class="password-input-wrap">
+              <input
+                id="reg-password"
+                name="password"
+                type="password"
+                class="text-input"
+                placeholder="Minimal 6 karakter"
+                autocomplete="new-password"
+                required
+              >
+              <button
+                type="button"
+                id="toggle-reg-password"
+                class="password-toggle-btn"
+                aria-label="Tampilkan kata sandi"
+              >
+                Lihat
+              </button>
+            </div>
+            <p id="reg-password-error" class="field-error" role="alert" hidden></p>
+          </div>
+
+          <div class="modal-actions">
+            <button type="button" id="cancel-register-btn" class="btn btn-ghost">Batal</button>
+            <button type="submit" id="register-submit-btn" class="btn btn-primary">Daftar akun</button>
+          </div>
+
+          <p class="auth-switch-note">
+            Sudah punya akun?
+            <button type="button" id="switch-to-login-btn" class="text-link auth-inline-link">Masuk di sini</button>
+          </p>
         </form>
       </div>
 
       <div id="account-signed-in" hidden>
-        <p class="modal-desc">
-          Saat ini masuk sebagai <strong id="account-display-name"></strong> (<span id="account-display-email"></span>).
-        </p>
+        <div class="account-profile-box">
+          <p class="account-profile-name" id="account-display-name"></p>
+          <p class="account-profile-handle" id="account-display-username"></p>
+        </div>
         <p class="modal-desc">
           Resep tersimpan pada peramban ini: <strong id="account-saved-count">0</strong> resep.
         </p>

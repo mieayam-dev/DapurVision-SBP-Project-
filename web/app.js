@@ -122,17 +122,37 @@
     detailTipsText: document.getElementById("detail-tips-text"),
 
     loginDialog: document.getElementById("login-dialog"),
+    loginTitle: document.getElementById("login-title"),
     closeLoginBtn: document.getElementById("close-login-btn"),
     cancelLoginBtn: document.getElementById("cancel-login-btn"),
+    cancelRegisterBtn: document.getElementById("cancel-register-btn"),
     loginFormWrap: document.getElementById("login-form-wrap"),
+    authTabLogin: document.getElementById("auth-tab-login"),
+    authTabRegister: document.getElementById("auth-tab-register"),
+    authServerError: document.getElementById("auth-server-error"),
     loginForm: document.getElementById("login-form"),
-    loginName: document.getElementById("login-name"),
-    loginEmail: document.getElementById("login-email"),
-    loginNameError: document.getElementById("login-name-error"),
-    loginEmailError: document.getElementById("login-email-error"),
+    loginUsername: document.getElementById("login-username"),
+    loginPassword: document.getElementById("login-password"),
+    loginUsernameError: document.getElementById("login-username-error"),
+    loginPasswordError: document.getElementById("login-password-error"),
+    toggleLoginPassword: document.getElementById("toggle-login-password"),
+    loginSubmitBtn: document.getElementById("login-submit-btn"),
+    switchToRegisterBtn: document.getElementById("switch-to-register-btn"),
+    registerForm: document.getElementById("register-form"),
+    regFirstName: document.getElementById("reg-first-name"),
+    regLastName: document.getElementById("reg-last-name"),
+    regUsername: document.getElementById("reg-username"),
+    regPassword: document.getElementById("reg-password"),
+    regFirstNameError: document.getElementById("reg-first-name-error"),
+    regLastNameError: document.getElementById("reg-last-name-error"),
+    regUsernameError: document.getElementById("reg-username-error"),
+    regPasswordError: document.getElementById("reg-password-error"),
+    toggleRegPassword: document.getElementById("toggle-reg-password"),
+    registerSubmitBtn: document.getElementById("register-submit-btn"),
+    switchToLoginBtn: document.getElementById("switch-to-login-btn"),
     accountSignedIn: document.getElementById("account-signed-in"),
     accountDisplayName: document.getElementById("account-display-name"),
-    accountDisplayEmail: document.getElementById("account-display-email"),
+    accountDisplayUsername: document.getElementById("account-display-username"),
     accountSavedCount: document.getElementById("account-saved-count"),
     logoutBtn: document.getElementById("logout-btn"),
     doneAccountBtn: document.getElementById("done-account-btn")
@@ -160,7 +180,10 @@
     try {
       const raw = localStorage.getItem(STORAGE_KEYS.account);
       const parsed = raw ? JSON.parse(raw) : null;
-      return parsed && parsed.name && parsed.email ? parsed : null;
+      if (parsed && parsed.user && parsed.user.username && parsed.token) {
+        return parsed;
+      }
+      return null;
     } catch {
       return null;
     }
@@ -1244,27 +1267,99 @@
     });
   }
 
+  function clearAuthErrors() {
+    if (els.authServerError) {
+      els.authServerError.hidden = true;
+      els.authServerError.textContent = "";
+    }
+    const pairs = [
+      [els.loginUsername, els.loginUsernameError],
+      [els.loginPassword, els.loginPasswordError],
+      [els.regFirstName, els.regFirstNameError],
+      [els.regLastName, els.regLastNameError],
+      [els.regUsername, els.regUsernameError],
+      [els.regPassword, els.regPasswordError]
+    ];
+    pairs.forEach(([input, errEl]) => {
+      if (input) input.removeAttribute("aria-invalid");
+      if (errEl) {
+        errEl.hidden = true;
+        errEl.textContent = "";
+      }
+    });
+  }
+
+  function showAuthServerError(message) {
+    if (!els.authServerError) return;
+    els.authServerError.textContent = message;
+    els.authServerError.hidden = false;
+  }
+
+  function setAuthMode(mode) {
+    const isRegister = mode === "register";
+    clearAuthErrors();
+    els.authTabLogin.setAttribute("aria-selected", String(!isRegister));
+    els.authTabRegister.setAttribute("aria-selected", String(isRegister));
+    els.loginForm.hidden = isRegister;
+    els.registerForm.hidden = !isRegister;
+    if (els.loginTitle && !state.account) {
+      els.loginTitle.textContent = isRegister ? "Daftar Akun DapurVision" : "Masuk ke DapurVision";
+    }
+  }
+
   function renderAccountUI() {
-    if (state.account) {
-      els.accountBtn.textContent = state.account.name;
+    if (state.account && state.account.user) {
+      const u = state.account.user;
+      const fullName = u.fullName || `${u.firstName || ""} ${u.lastName || ""}`.trim() || u.username;
+      els.accountBtn.textContent = u.firstName || u.username;
+      if (els.loginTitle) els.loginTitle.textContent = "Akun DapurVision";
       els.loginFormWrap.hidden = true;
       els.accountSignedIn.hidden = false;
-      els.accountDisplayName.textContent = state.account.name;
-      els.accountDisplayEmail.textContent = state.account.email;
+      els.accountDisplayName.textContent = fullName;
+      els.accountDisplayUsername.textContent = `@${u.username}`;
       els.accountSavedCount.textContent = String(Object.keys(state.savedRecipesMap).length);
     } else {
       els.accountBtn.textContent = "Masuk";
       els.loginFormWrap.hidden = false;
       els.accountSignedIn.hidden = true;
+      const isRegister = els.registerForm && !els.registerForm.hidden;
+      if (els.loginTitle) {
+        els.loginTitle.textContent = isRegister ? "Daftar Akun DapurVision" : "Masuk ke DapurVision";
+      }
     }
   }
 
-  function openLoginDialog() {
+  async function verifyStoredSession() {
+    if (!state.account || !state.account.token || window.location.protocol === "file:") {
+      return;
+    }
+    try {
+      const res = await fetch("/api/auth/me", {
+        headers: { Authorization: `Bearer ${state.account.token}` },
+        cache: "no-store"
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data && data.user) {
+          state.account = { user: data.user, token: state.account.token };
+          persistAccount();
+          renderAccountUI();
+        }
+      } else if (res.status === 401) {
+        state.account = null;
+        persistAccount();
+        renderAccountUI();
+      }
+    } catch {
+      // Keep cached session if server is temporarily unreachable.
+    }
+  }
+
+  function openLoginDialog(mode = "login") {
     renderAccountUI();
-    els.loginNameError.hidden = true;
-    els.loginEmailError.hidden = true;
-    els.loginName.removeAttribute("aria-invalid");
-    els.loginEmail.removeAttribute("aria-invalid");
+    if (!state.account) {
+      setAuthMode(mode);
+    }
     els.loginDialog.showModal();
   }
 
@@ -1416,10 +1511,28 @@
       renderDetailView();
     });
 
-    els.accountBtn.addEventListener("click", openLoginDialog);
+    els.accountBtn.addEventListener("click", () => openLoginDialog("login"));
     els.closeLoginBtn.addEventListener("click", () => els.loginDialog.close());
     els.cancelLoginBtn.addEventListener("click", () => els.loginDialog.close());
+    els.cancelRegisterBtn.addEventListener("click", () => els.loginDialog.close());
     els.doneAccountBtn.addEventListener("click", () => els.loginDialog.close());
+
+    els.authTabLogin.addEventListener("click", () => setAuthMode("login"));
+    els.authTabRegister.addEventListener("click", () => setAuthMode("register"));
+    els.switchToRegisterBtn.addEventListener("click", () => setAuthMode("register"));
+    els.switchToLoginBtn.addEventListener("click", () => setAuthMode("login"));
+
+    const bindPasswordToggle = (btn, input) => {
+      if (!btn || !input) return;
+      btn.addEventListener("click", () => {
+        const show = input.type === "password";
+        input.type = show ? "text" : "password";
+        btn.textContent = show ? "Sembunyi" : "Lihat";
+        btn.setAttribute("aria-label", show ? "Sembunyikan kata sandi" : "Tampilkan kata sandi");
+      });
+    };
+    bindPasswordToggle(els.toggleLoginPassword, els.loginPassword);
+    bindPasswordToggle(els.toggleRegPassword, els.regPassword);
 
     els.loginDialog.addEventListener("click", (e) => {
       if (e.target === els.loginDialog) {
@@ -1427,31 +1540,25 @@
       }
     });
 
-    els.loginForm.addEventListener("submit", (e) => {
+    els.loginForm.addEventListener("submit", async (e) => {
       e.preventDefault();
-      const name = els.loginName.value.trim();
-      const email = els.loginEmail.value.trim();
+      clearAuthErrors();
+      const username = els.loginUsername.value.trim().toLowerCase();
+      const password = els.loginPassword.value;
       let firstInvalid = null;
 
-      if (!name) {
-        els.loginName.setAttribute("aria-invalid", "true");
-        els.loginNameError.textContent = "Masukkan nama panggilan kamu.";
-        els.loginNameError.hidden = false;
-        firstInvalid = els.loginName;
-      } else {
-        els.loginName.removeAttribute("aria-invalid");
-        els.loginNameError.hidden = true;
+      if (!username) {
+        els.loginUsername.setAttribute("aria-invalid", "true");
+        els.loginUsernameError.textContent = "Masukkan username kamu.";
+        els.loginUsernameError.hidden = false;
+        firstInvalid = els.loginUsername;
       }
 
-      const emailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
-      if (!emailValid) {
-        els.loginEmail.setAttribute("aria-invalid", "true");
-        els.loginEmailError.textContent = "Masukkan alamat email yang valid (contoh: nama@contoh.com).";
-        els.loginEmailError.hidden = false;
-        if (!firstInvalid) firstInvalid = els.loginEmail;
-      } else {
-        els.loginEmail.removeAttribute("aria-invalid");
-        els.loginEmailError.hidden = true;
+      if (!password) {
+        els.loginPassword.setAttribute("aria-invalid", "true");
+        els.loginPasswordError.textContent = "Masukkan kata sandi kamu.";
+        els.loginPasswordError.hidden = false;
+        if (!firstInvalid) firstInvalid = els.loginPassword;
       }
 
       if (firstInvalid) {
@@ -1459,18 +1566,107 @@
         return;
       }
 
-      state.account = { name, email };
-      persistAccount();
-      renderAccountUI();
-      els.loginForm.reset();
-      announce(`Masuk sebagai ${name}.`);
+      els.loginSubmitBtn.disabled = true;
+      els.loginSubmitBtn.textContent = "Memproses...";
+      try {
+        const res = await fetch("/api/auth/login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ username, password })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          showAuthServerError(data.error || "Gagal masuk ke akun.");
+          return;
+        }
+        state.account = { user: data.user, token: data.token };
+        persistAccount();
+        els.loginForm.reset();
+        renderAccountUI();
+        announce(`Berhasil masuk sebagai ${data.user.fullName}.`);
+      } catch {
+        showAuthServerError("Tidak dapat terhubung ke server autentikasi.");
+      } finally {
+        els.loginSubmitBtn.disabled = false;
+        els.loginSubmitBtn.textContent = "Masuk";
+      }
+    });
+
+    els.registerForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      clearAuthErrors();
+      const firstName = els.regFirstName.value.trim();
+      const lastName = els.regLastName.value.trim();
+      const username = els.regUsername.value.trim().toLowerCase();
+      const password = els.regPassword.value;
+      let firstInvalid = null;
+
+      if (!firstName) {
+        els.regFirstName.setAttribute("aria-invalid", "true");
+        els.regFirstNameError.textContent = "Nama depan wajib diisi.";
+        els.regFirstNameError.hidden = false;
+        firstInvalid = els.regFirstName;
+      }
+
+      if (!lastName) {
+        els.regLastName.setAttribute("aria-invalid", "true");
+        els.regLastNameError.textContent = "Nama belakang wajib diisi.";
+        els.regLastNameError.hidden = false;
+        if (!firstInvalid) firstInvalid = els.regLastName;
+      }
+
+      if (!/^[a-z0-9._]{3,24}$/.test(username)) {
+        els.regUsername.setAttribute("aria-invalid", "true");
+        els.regUsernameError.textContent =
+          "Gunakan 3 sampai 24 karakter huruf kecil, angka, titik, atau garis bawah tanpa spasi.";
+        els.regUsernameError.hidden = false;
+        if (!firstInvalid) firstInvalid = els.regUsername;
+      }
+
+      if (password.length < 6) {
+        els.regPassword.setAttribute("aria-invalid", "true");
+        els.regPasswordError.textContent = "Kata sandi minimal 6 karakter.";
+        els.regPasswordError.hidden = false;
+        if (!firstInvalid) firstInvalid = els.regPassword;
+      }
+
+      if (firstInvalid) {
+        firstInvalid.focus();
+        return;
+      }
+
+      els.registerSubmitBtn.disabled = true;
+      els.registerSubmitBtn.textContent = "Mendaftar...";
+      try {
+        const res = await fetch("/api/auth/register", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ firstName, lastName, username, password })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          showAuthServerError(data.error || "Gagal mendaftarkan akun.");
+          return;
+        }
+        state.account = { user: data.user, token: data.token };
+        persistAccount();
+        els.registerForm.reset();
+        renderAccountUI();
+        announce(`Akun ${data.user.fullName} berhasil dibuat dan masuk.`);
+      } catch {
+        showAuthServerError("Tidak dapat terhubung ke server pendaftaran.");
+      } finally {
+        els.registerSubmitBtn.disabled = false;
+        els.registerSubmitBtn.textContent = "Daftar akun";
+      }
     });
 
     els.logoutBtn.addEventListener("click", () => {
       state.account = null;
       persistAccount();
+      setAuthMode("login");
       renderAccountUI();
-      announce("Berhasil keluar dari sesi lokal.");
+      announce("Berhasil keluar dari akun.");
     });
 
     window.addEventListener("hashchange", syncFromHash);
@@ -1490,6 +1686,7 @@
       document.fonts.ready.then(updateNavIndicator);
     }
     checkBackendHealth();
+    verifyStoredSession();
   }
 
   init();

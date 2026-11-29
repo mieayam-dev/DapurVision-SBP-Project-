@@ -1821,6 +1821,125 @@ p {
   margin-bottom: 14px;
 }
 
+.field-row-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.field-hint {
+  margin-top: 5px;
+  font-size: 0.78rem;
+  color: var(--ink-secondary);
+}
+
+.auth-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  padding: 4px;
+  margin-bottom: 16px;
+  background-color: var(--bg-sage);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-control);
+}
+
+.auth-tab-btn {
+  min-height: 40px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink-secondary);
+  font-family: var(--font-sans);
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 160ms ease, color 160ms ease, box-shadow 160ms ease;
+}
+
+.auth-tab-btn[aria-selected="true"] {
+  background-color: var(--bg-surface);
+  color: var(--brand-ink);
+  border-color: var(--border-subtle);
+  box-shadow: 0 2px 6px rgba(19, 34, 26, 0.06);
+}
+
+.auth-alert {
+  padding: 11px 13px;
+  margin-bottom: 14px;
+  border-radius: var(--radius-control);
+  border: 1px solid #E7C8B8;
+  background-color: var(--accent-clay-bg);
+  color: var(--accent-clay);
+  font-size: 0.86rem;
+  font-weight: 500;
+}
+
+.password-input-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.password-input-wrap .text-input {
+  padding-right: 68px;
+}
+
+.password-toggle-btn {
+  position: absolute;
+  right: 6px;
+  min-height: 32px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--brand-ink);
+  font-family: var(--font-sans);
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.password-toggle-btn:hover {
+  background-color: var(--bg-sage);
+}
+
+.auth-switch-note {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-subtle);
+  text-align: center;
+  font-size: 0.86rem;
+  color: var(--ink-secondary);
+}
+
+.auth-inline-link {
+  min-height: 32px;
+  font-size: 0.86rem;
+  padding: 0 4px;
+}
+
+.account-profile-box {
+  padding: 14px 16px;
+  margin-bottom: 14px;
+  background-color: var(--bg-sage);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-control);
+}
+
+.account-profile-name {
+  font-weight: 600;
+  font-size: 1.02rem;
+  color: var(--ink-primary);
+}
+
+.account-profile-handle {
+  margin-top: 2px;
+  font-family: var(--font-mono);
+  font-size: 0.84rem;
+  color: var(--brand-ink);
+}
+
 .modal-actions {
   display: flex;
   justify-content: flex-end;
@@ -1905,6 +2024,11 @@ p {
 
   .search-input {
     max-width: 100%;
+  }
+
+  .field-row-2 {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
   }
 }
 
