@@ -12,8 +12,9 @@ import time
 import urllib.parse
 
 USERNAME_RE = re.compile(r"^[a-z0-9._]{3,24}$")
-PBKDF2_ITERATIONS = 120000
+PBKDF2_ITERATIONS = 100000
 TOKEN_TTL_SECONDS = 30 * 24 * 60 * 60
+_schema_ready_key = None
 
 
 def _get_postgres_url():
@@ -68,64 +69,73 @@ def _connect():
     return conn, "sqlite"
 
 
+def _ensure_schema_on_conn(conn, kind):
+    global _schema_ready_key
+    key = (kind, _get_postgres_url() or _get_sqlite_path())
+    if _schema_ready_key == key:
+        return
+    cur = conn.cursor()
+    if kind == "postgres":
+        cur.execute(
+            """
+            CREATE TABLE IF NOT EXISTS users (
+                id SERIAL PRIMARY KEY,
+                first_name TEXT NOT NULL,
+                last_name TEXT NOT NULL,
+                username TEXT UNIQUE NOT NULL,
+                password_hash TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            )
+            """
+        )
+        cur.execute(
+            """
+            CREATE TABLE IF NOT EXISTS saved_recipes (
+                id SERIAL PRIMARY KEY,
+                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                recipe_id TEXT NOT NULL,
+                title TEXT NOT NULL,
+                recipe_json TEXT NOT NULL,
+                saved_at TEXT NOT NULL,
+                UNIQUE(user_id, recipe_id)
+            )
+            """
+        )
+    else:
+        cur.execute(
+            """
+            CREATE TABLE IF NOT EXISTS users (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                first_name TEXT NOT NULL,
+                last_name TEXT NOT NULL,
+                username TEXT UNIQUE NOT NULL,
+                password_hash TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            )
+            """
+        )
+        cur.execute(
+            """
+            CREATE TABLE IF NOT EXISTS saved_recipes (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
+                recipe_id TEXT NOT NULL,
+                title TEXT NOT NULL,
+                recipe_json TEXT NOT NULL,
+                saved_at TEXT NOT NULL,
+                UNIQUE(user_id, recipe_id),
+                FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+            )
+            """
+        )
+    conn.commit()
+    _schema_ready_key = key
+
+
 def ensure_schema():
     conn, kind = _connect()
     try:
-        cur = conn.cursor()
-        if kind == "postgres":
-            cur.execute(
-                """
-                CREATE TABLE IF NOT EXISTS users (
-                    id SERIAL PRIMARY KEY,
-                    first_name TEXT NOT NULL,
-                    last_name TEXT NOT NULL,
-                    username TEXT UNIQUE NOT NULL,
-                    password_hash TEXT NOT NULL,
-                    created_at TEXT NOT NULL
-                )
-                """
-            )
-            cur.execute(
-                """
-                CREATE TABLE IF NOT EXISTS saved_recipes (
-                    id SERIAL PRIMARY KEY,
-                    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-                    recipe_id TEXT NOT NULL,
-                    title TEXT NOT NULL,
-                    recipe_json TEXT NOT NULL,
-                    saved_at TEXT NOT NULL,
-                    UNIQUE(user_id, recipe_id)
-                )
-                """
-            )
-        else:
-            cur.execute(
-                """
-                CREATE TABLE IF NOT EXISTS users (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    first_name TEXT NOT NULL,
-                    last_name TEXT NOT NULL,
-                    username TEXT UNIQUE NOT NULL,
-                    password_hash TEXT NOT NULL,
-                    created_at TEXT NOT NULL
-                )
-                """
-            )
-            cur.execute(
-                """
-                CREATE TABLE IF NOT EXISTS saved_recipes (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    user_id INTEGER NOT NULL,
-                    recipe_id TEXT NOT NULL,
-                    title TEXT NOT NULL,
-                    recipe_json TEXT NOT NULL,
-                    saved_at TEXT NOT NULL,
-                    UNIQUE(user_id, recipe_id),
-                    FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
-                )
-                """
-            )
-        conn.commit()
+        _ensure_schema_on_conn(conn, kind)
     finally:
         conn.close()
 
@@ -222,6 +232,24 @@ def _row_to_user(row):
     }
 
 
+def _fetch_saved_recipes_on_conn(conn, kind, user_id):
+    cur = conn.cursor()
+    ph = "%s" if kind == "postgres" else "?"
+    cur.execute(
+        f"SELECT recipe_json FROM saved_recipes WHERE user_id = {ph} ORDER BY saved_at DESC",
+        (int(user_id),),
+    )
+    recipes = []
+    for row in cur.fetchall():
+        try:
+            item = json.loads(row[0])
+            if isinstance(item, dict) and item.get("id"):
+                recipes.append(item)
+        except Exception:
+            continue
+    return recipes
+
+
 def register_user(first_name, last_name, username, password):
     fn = re.sub(r"\s+", " ", str(first_name or "")).strip()
     ln = re.sub(r"\s+", " ", str(last_name or "")).strip()
@@ -241,18 +269,13 @@ def register_user(first_name, last_name, username, password):
     if len(pw) < 6 or len(pw) > 128:
         return None, "Kata sandi minimal 6 karakter.", 400
 
-    ensure_schema()
     pw_hash = hash_password(pw)
     created_at = datetime.datetime.now(datetime.timezone.utc).isoformat()
 
     conn, kind = _connect()
     try:
+        _ensure_schema_on_conn(conn, kind)
         cur = conn.cursor()
-        ph = "%s" if kind == "postgres" else "?"
-        cur.execute(f"SELECT id FROM users WHERE username = {ph}", (un,))
-        if cur.fetchone():
-            return None, "Username sudah digunakan. Silakan pilih username lain.", 409
-
         if kind == "postgres":
             cur.execute(
                 "INSERT INTO users (first_name, last_name, username, password_hash, created_at) "
@@ -266,19 +289,23 @@ def register_user(first_name, last_name, username, password):
                 "VALUES (?, ?, ?, ?, ?)",
                 (fn, ln, un, pw_hash, created_at),
             )
-            user_id = cur.lastrowid
-            row = (user_id, fn, ln, un, pw_hash, created_at)
+            row = (cur.lastrowid, fn, ln, un, pw_hash, created_at)
         conn.commit()
     except Exception as exc:
         msg = str(exc).lower()
-        if "unique" in msg or "duplicate" in msg:
+        if "unique" in msg or "duplicate" in msg or "23505" in msg:
             return None, "Username sudah digunakan. Silakan pilih username lain.", 409
         raise
     finally:
         conn.close()
 
     user = _row_to_user(row)
-    return {"user": user, "token": create_auth_token(user), "storage": get_storage_mode()}, None, 201
+    return {
+        "user": user,
+        "token": create_auth_token(user),
+        "savedRecipes": [],
+        "storage": get_storage_mode(),
+    }, None, 201
 
 
 def authenticate_user(username, password):
@@ -287,9 +314,9 @@ def authenticate_user(username, password):
     if not un or not pw:
         return None, "Masukkan username dan kata sandi kamu.", 400
 
-    ensure_schema()
     conn, kind = _connect()
     try:
+        _ensure_schema_on_conn(conn, kind)
         cur = conn.cursor()
         ph = "%s" if kind == "postgres" else "?"
         cur.execute(
@@ -297,23 +324,28 @@ def authenticate_user(username, password):
             (un,),
         )
         row = cur.fetchone()
+        if not row or not verify_password(pw, row[4]):
+            return None, "Username atau kata sandi tidak sesuai.", 401
+        user = _row_to_user(row)
+        saved_recipes = _fetch_saved_recipes_on_conn(conn, kind, user["id"])
     finally:
         conn.close()
 
-    if not row or not verify_password(pw, row[4]):
-        return None, "Username atau kata sandi tidak sesuai.", 401
-
-    user = _row_to_user(row)
-    return {"user": user, "token": create_auth_token(user), "storage": get_storage_mode()}, None, 200
+    return {
+        "user": user,
+        "token": create_auth_token(user),
+        "savedRecipes": saved_recipes,
+        "storage": get_storage_mode(),
+    }, None, 200
 
 
 def get_user_from_token(token):
     payload = verify_auth_token(token)
     if not payload:
         return None
-    ensure_schema()
     conn, kind = _connect()
     try:
+        _ensure_schema_on_conn(conn, kind)
         cur = conn.cursor()
         ph = "%s" if kind == "postgres" else "?"
         cur.execute(
@@ -329,28 +361,12 @@ def get_user_from_token(token):
 
 
 def list_saved_recipes(user_id):
-    ensure_schema()
     conn, kind = _connect()
     try:
-        cur = conn.cursor()
-        ph = "%s" if kind == "postgres" else "?"
-        cur.execute(
-            f"SELECT recipe_json FROM saved_recipes WHERE user_id = {ph} ORDER BY saved_at DESC",
-            (int(user_id),),
-        )
-        rows = cur.fetchall()
+        _ensure_schema_on_conn(conn, kind)
+        return _fetch_saved_recipes_on_conn(conn, kind, user_id)
     finally:
         conn.close()
-
-    recipes = []
-    for row in rows:
-        try:
-            item = json.loads(row[0])
-            if isinstance(item, dict) and item.get("id"):
-                recipes.append(item)
-        except Exception:
-            continue
-    return recipes
 
 
 def save_user_recipe(user_id, recipe):
@@ -361,9 +377,9 @@ def save_user_recipe(user_id, recipe):
     recipe_json = json.dumps(recipe, ensure_ascii=False)
     saved_at = datetime.datetime.now(datetime.timezone.utc).isoformat()
 
-    ensure_schema()
     conn, kind = _connect()
     try:
+        _ensure_schema_on_conn(conn, kind)
         cur = conn.cursor()
         if kind == "postgres":
             cur.execute(
@@ -395,9 +411,9 @@ def delete_user_recipe(user_id, recipe_id):
     rid = str(recipe_id or "").strip()
     if not rid:
         return False
-    ensure_schema()
     conn, kind = _connect()
     try:
+        _ensure_schema_on_conn(conn, kind)
         cur = conn.cursor()
         ph = "%s" if kind == "postgres" else "?"
         cur.execute(

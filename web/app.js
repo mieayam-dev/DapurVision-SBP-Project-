@@ -1386,21 +1386,34 @@
   async function completeAuthSuccess(data, actionLabel) {
     state.account = { user: data.user, token: data.token };
     persistAccount();
-    await syncSavedRecipesFromServer();
+
+    if (Array.isArray(data.savedRecipes)) {
+      const nextMap = {};
+      data.savedRecipes.forEach((r) => {
+        if (r && r.id) nextMap[r.id] = r;
+      });
+      state.savedRecipesMap = nextMap;
+    } else {
+      await syncSavedRecipesFromServer();
+    }
 
     const pending = state.pendingSaveRecipe;
     state.pendingSaveRecipe = null;
     showAuthNotice("");
 
     if (pending) {
-      await saveRecipeForAccount(pending);
+      saveRecipeForAccount(pending);
       renderAccountUI();
+      if (state.currentView === "resep") renderRecipesView();
+      if (state.currentView === "detail") renderDetailView();
       if (els.loginDialog.open) els.loginDialog.close();
       announce(`${actionLabel} Resep ${pending.title} otomatis disimpan ke akun kamu.`);
       return;
     }
 
     renderAccountUI();
+    if (state.currentView === "resep") renderRecipesView();
+    if (state.currentView === "detail") renderDetailView();
     announce(actionLabel);
   }
 
