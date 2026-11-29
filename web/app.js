@@ -36,7 +36,8 @@
       search: "",
       pantry: new Set(["garam", "bawang", "minyak"])
     },
-    savedRecipesMap: loadSavedRecipesMap(),
+    savedRecipesMap: {},
+    pendingSaveRecipe: null,
     completedSteps: {},
     account: loadAccount()
   };
@@ -129,6 +130,7 @@
     loginFormWrap: document.getElementById("login-form-wrap"),
     authTabLogin: document.getElementById("auth-tab-login"),
     authTabRegister: document.getElementById("auth-tab-register"),
+    authNotice: document.getElementById("auth-notice"),
     authServerError: document.getElementById("auth-server-error"),
     loginForm: document.getElementById("login-form"),
     loginUsername: document.getElementById("login-username"),
@@ -1289,6 +1291,116 @@
     });
   }
 
+  function showAuthNotice(message) {
+    if (!els.authNotice) return;
+    if (message) {
+      els.authNotice.textContent = message;
+      els.authNotice.hidden = false;
+    } else {
+      els.authNotice.textContent = "";
+      els.authNotice.hidden = true;
+    }
+  }
+
+  async function syncSavedRecipesFromServer() {
+    if (!state.account || !state.account.token || window.location.protocol === "file:") {
+      state.savedRecipesMap = {};
+      renderAccountUI();
+      if (state.currentView === "resep") renderRecipesView();
+      if (state.currentView === "detail") renderDetailView();
+      return;
+    }
+    try {
+      const res = await fetch("/api/recipes/saved", {
+        headers: { Authorization: `Bearer ${state.account.token}` },
+        cache: "no-store"
+      });
+      if (res.ok) {
+        const data = await res.json();
+        const nextMap = {};
+        (data.recipes || []).forEach((r) => {
+          if (r && r.id) nextMap[r.id] = r;
+        });
+        state.savedRecipesMap = nextMap;
+        renderAccountUI();
+        if (state.currentView === "resep") renderRecipesView();
+        if (state.currentView === "detail") renderDetailView();
+      }
+    } catch {
+      // Ignore transient network errors.
+    }
+  }
+
+  async function saveRecipeForAccount(recipe) {
+    if (!recipe || !state.account || !state.account.token) return false;
+    state.savedRecipesMap[recipe.id] = recipe;
+    renderAccountUI();
+    if (state.currentView === "detail") renderDetailView();
+    if (state.currentView === "resep") renderRecipesView();
+
+    try {
+      const res = await fetch("/api/recipes/saved", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${state.account.token}`
+        },
+        body: JSON.stringify({ recipe })
+      });
+      if (res.status === 401) {
+        delete state.savedRecipesMap[recipe.id];
+        state.account = null;
+        persistAccount();
+        renderAccountUI();
+        if (state.currentView === "detail") renderDetailView();
+        openLoginDialog("register", "Sesi kamu berakhir. Silakan daftar atau masuk terlebih dahulu untuk menyimpan resep.");
+        return false;
+      }
+      return res.ok;
+    } catch {
+      return false;
+    }
+  }
+
+  async function removeSavedRecipeForAccount(recipeId) {
+    if (!recipeId || !state.account || !state.account.token) return false;
+    delete state.savedRecipesMap[recipeId];
+    renderAccountUI();
+    if (state.currentView === "detail") renderDetailView();
+    if (state.currentView === "resep") renderRecipesView();
+
+    try {
+      const res = await fetch(`/api/recipes/saved?id=${encodeURIComponent(recipeId)}`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${state.account.token}` }
+      });
+      return res.ok;
+    } catch {
+      return false;
+    }
+  }
+
+  async function completeAuthSuccess(data, actionLabel) {
+    state.account = { user: data.user, token: data.token };
+    persistAccount();
+    await syncSavedRecipesFromServer();
+
+    const pending = state.pendingSaveRecipe;
+    state.pendingSaveRecipe = null;
+    showAuthNotice("");
+
+    if (pending) {
+      await saveRecipeForAccount(pending);
+      renderAccountUI();
+      if (els.loginDialog.open) els.loginDialog.close();
+      announce(`${actionLabel} Resep ${pending.title} otomatis disimpan ke akun kamu.`);
+      return;
+    }
+
+    renderAccountUI();
+    announce(actionLabel);
+  }
+
   function showAuthServerError(message) {
     if (!els.authServerError) return;
     els.authServerError.textContent = message;
@@ -1344,9 +1456,11 @@
           state.account = { user: data.user, token: state.account.token };
           persistAccount();
           renderAccountUI();
+          await syncSavedRecipesFromServer();
         }
       } else if (res.status === 401) {
         state.account = null;
+        state.savedRecipesMap = {};
         persistAccount();
         renderAccountUI();
       }
@@ -1355,8 +1469,9 @@
     }
   }
 
-  function openLoginDialog(mode = "login") {
+  function openLoginDialog(mode = "login", noticeMessage = "") {
     renderAccountUI();
+    showAuthNotice(noticeMessage);
     if (!state.account) {
       setAuthMode(mode);
     }
@@ -1497,25 +1612,42 @@
       navigateTo("resep");
     });
 
-    els.saveRecipeBtn.addEventListener("click", () => {
+    els.saveRecipeBtn.addEventListener("click", async () => {
       const recipe = findRecipeById(state.currentRecipeId);
       if (!recipe) return;
-      if (state.savedRecipesMap[recipe.id]) {
-        delete state.savedRecipesMap[recipe.id];
-        announce("Resep dihapus dari daftar tersimpan.");
-      } else {
-        state.savedRecipesMap[recipe.id] = recipe;
-        announce("Resep disimpan ke peramban ini.");
+
+      if (!state.account || !state.account.token) {
+        state.pendingSaveRecipe = recipe;
+        openLoginDialog(
+          "register",
+          `Daftar akun terlebih dahulu untuk menyimpan resep "${recipe.title}" (atau klik tab Masuk jika sudah punya akun).`
+        );
+        announce("Daftar atau masuk terlebih dahulu untuk menyimpan resep.");
+        return;
       }
-      persistSavedRecipes();
-      renderDetailView();
+
+      if (state.savedRecipesMap[recipe.id]) {
+        await removeSavedRecipeForAccount(recipe.id);
+        announce("Resep dihapus dari daftar tersimpan akun kamu.");
+      } else {
+        await saveRecipeForAccount(recipe);
+        announce("Resep disimpan ke akun kamu.");
+      }
     });
 
-    els.accountBtn.addEventListener("click", () => openLoginDialog("login"));
-    els.closeLoginBtn.addEventListener("click", () => els.loginDialog.close());
-    els.cancelLoginBtn.addEventListener("click", () => els.loginDialog.close());
-    els.cancelRegisterBtn.addEventListener("click", () => els.loginDialog.close());
-    els.doneAccountBtn.addEventListener("click", () => els.loginDialog.close());
+    els.accountBtn.addEventListener("click", () => {
+      state.pendingSaveRecipe = null;
+      openLoginDialog("login");
+    });
+    const closeAuthModal = () => {
+      state.pendingSaveRecipe = null;
+      showAuthNotice("");
+      els.loginDialog.close();
+    };
+    els.closeLoginBtn.addEventListener("click", closeAuthModal);
+    els.cancelLoginBtn.addEventListener("click", closeAuthModal);
+    els.cancelRegisterBtn.addEventListener("click", closeAuthModal);
+    els.doneAccountBtn.addEventListener("click", closeAuthModal);
 
     els.authTabLogin.addEventListener("click", () => setAuthMode("login"));
     els.authTabRegister.addEventListener("click", () => setAuthMode("register"));
@@ -1579,11 +1711,8 @@
           showAuthServerError(data.error || "Gagal masuk ke akun.");
           return;
         }
-        state.account = { user: data.user, token: data.token };
-        persistAccount();
         els.loginForm.reset();
-        renderAccountUI();
-        announce(`Berhasil masuk sebagai ${data.user.fullName}.`);
+        await completeAuthSuccess(data, `Berhasil masuk sebagai ${data.user.fullName}.`);
       } catch {
         showAuthServerError("Tidak dapat terhubung ke server autentikasi.");
       } finally {
@@ -1648,11 +1777,8 @@
           showAuthServerError(data.error || "Gagal mendaftarkan akun.");
           return;
         }
-        state.account = { user: data.user, token: data.token };
-        persistAccount();
         els.registerForm.reset();
-        renderAccountUI();
-        announce(`Akun ${data.user.fullName} berhasil dibuat dan masuk.`);
+        await completeAuthSuccess(data, `Akun ${data.user.fullName} berhasil dibuat.`);
       } catch {
         showAuthServerError("Tidak dapat terhubung ke server pendaftaran.");
       } finally {
@@ -1663,9 +1789,14 @@
 
     els.logoutBtn.addEventListener("click", () => {
       state.account = null;
+      state.savedRecipesMap = {};
+      state.pendingSaveRecipe = null;
       persistAccount();
+      showAuthNotice("");
       setAuthMode("login");
       renderAccountUI();
+      if (state.currentView === "resep") renderRecipesView();
+      if (state.currentView === "detail") renderDetailView();
       announce("Berhasil keluar dari akun.");
     });
 
