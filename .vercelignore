@@ -3,7 +3,6 @@
 __pycache__/
 *.pyc
 models/
-docs/
 training/
 runs/
 runs_dapurvision/
