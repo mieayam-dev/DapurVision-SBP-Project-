@@ -497,6 +497,7 @@
         ctx.font = `600 ${fontSize}px Geist, system-ui, sans-serif`;
         ctx.textBaseline = "top";
 
+        const placedLabels = [];
         boxes.forEach((b) => {
           if (!Array.isArray(b.box_2d) || b.box_2d.length !== 4) return;
           const [ymin, xmin, ymax, xmax] = b.box_2d;
@@ -513,12 +514,28 @@
           const padX = 6;
           const padY = 3;
           const tw = Math.ceil(ctx.measureText(label).width);
-          const th = fontSize + padY * 2;
-          const ly = Math.max(0, y1 - th);
-          const lx = Math.min(Math.max(0, x1), Math.max(0, w - tw - padX * 2));
+          const lw = tw + padX * 2;
+          const lh = fontSize + padY * 2;
+          const lx = Math.min(Math.max(0, x1), Math.max(0, w - lw));
+          let ly = Math.max(0, y1 - lh);
+
+          for (let attempt = 0; attempt < 8; attempt += 1) {
+            const overlaps = placedLabels.some(
+              (r) => !(lx + lw <= r.x || lx >= r.x + r.w || ly + lh <= r.y || ly >= r.y + r.h)
+            );
+            if (!overlaps) break;
+            if (ly + lh + 2 + lh <= h) {
+              ly += lh + 2;
+            } else if (ly - lh - 2 >= 0) {
+              ly -= lh + 2;
+            } else {
+              break;
+            }
+          }
+          placedLabels.push({ x: lx, y: ly, w: lw, h: lh });
 
           ctx.fillStyle = "#175940";
-          ctx.fillRect(lx, ly, tw + padX * 2, th);
+          ctx.fillRect(lx, ly, lw, lh);
           ctx.fillStyle = "#FFFFFF";
           ctx.fillText(label, lx + padX, ly + padY);
         });
@@ -529,13 +546,13 @@
     });
   }
 
-  function optimizeImageDataUrl(rawDataUrl, maxDim = 800) {
+  function optimizeImageDataUrl(rawDataUrl, maxDim = 1024) {
     return new Promise((resolve) => {
       const img = new Image();
       img.onload = () => {
         const w = img.naturalWidth || img.width;
         const h = img.naturalHeight || img.height;
-        if (!w || !h || (w <= maxDim && h <= maxDim && rawDataUrl.length < 220000)) {
+        if (!w || !h || (w <= maxDim && h <= maxDim && rawDataUrl.length < 320000)) {
           resolve(rawDataUrl);
           return;
         }
@@ -551,7 +568,7 @@
           return;
         }
         ctx.drawImage(img, 0, 0, targetW, targetH);
-        resolve(canvas.toDataURL("image/jpeg", 0.78));
+        resolve(canvas.toDataURL("image/jpeg", 0.84));
       };
       img.onerror = () => resolve(rawDataUrl);
       img.src = rawDataUrl;
@@ -575,7 +592,7 @@
     const reader = new FileReader();
     reader.onload = async () => {
       const rawUrl = String(reader.result || "");
-      const optimizedUrl = await optimizeImageDataUrl(rawUrl, 800);
+      const optimizedUrl = await optimizeImageDataUrl(rawUrl, 1024);
       state.photoFile = file;
       state.photoDataUrl = optimizedUrl;
       state.annotatedDataUrl = "";
