@@ -584,135 +584,6 @@ def attach_youtube_tutorials(recipes):
         return list(pool.map(lookup_youtube_tutorial, recipes))
 
 
-VISION_DETECT_SCHEMA = {
-    "type": "object",
-    "properties": {
-        "items": {
-            "type": "array",
-            "items": {
-                "type": "object",
-                "properties": {
-                    "visual_clue": {"type": "string"},
-                    "name": {"type": "string"},
-                    "confidence": {"type": "number"},
-                    "box_2d": {
-                        "type": "array",
-                        "items": {"type": "integer"},
-                    },
-                },
-                "required": ["visual_clue", "name", "confidence", "box_2d"],
-            },
-        }
-    },
-    "required": ["items"],
-}
-
-
-def detect_ingredients_with_gemini_vision(api_key, jpeg_b64, img_w, img_h):
-    import time
-
-    prompt = (
-        "Kamu adalah sistem computer vision deteksi bahan makanan, sayuran pasar tradisional Indonesia, dan bumbu dapur Nusantara yang sangat teliti.\n"
-        "Pindai seluruh foto secara sistematis dari kiri atas, kanan atas, tengah, kiri bawah, hingga kanan bawah agar TIDAK ADA satu pun bahan yang terlewat.\n"
-        "Untuk setiap bahan makanan/rempah yang terlihat, isi dulu 'visual_clue' (ciri warna, bentuk, tekstur singkat 3-6 kata) baru tentukan 'name' yang paling tepat.\n\n"
-        "Aturan ketat:\n"
-        "- HANYA deteksi bahan pangan/bumbu yang bisa dimakan dan jelas terlihat di foto. Jangan mengarang bahan yang tidak ada.\n"
-        "- ABAIKAN wadah/benda non-makanan (talenan, cobek, mangkuk, piring, keranjang rotan, kain, plastik, meja, dinding), TETAPI tetap deteksi bahan makanan, rempah, bubuk, atau gula yang berada DI DALAM wadah tersebut.\n"
-        "- JANGAN tambahkan kata 'iris', 'potong', 'utuh', atau 'kupas' pada field 'name'. Gunakan nama bahan standar saja (misal 'Cabai merah', 'Kunyit', 'Jahe', 'Bawang merah').\n"
-        "- PISAHKAN setiap jenis biji/rempah kecil yang letaknya bersebelahan: periksa perbedaan warna & permukaan! Biji cokelat kecil beralur = 'Ketumbar'; biji bulat mulus berwarna putih/krem pucat = 'Merica'; rempah kering cokelat tua berbentuk paku kecil = 'Cengkeh'. Jika ketiganya ada berdampingan, wajib buat kotak terpisah untuk masing-masing!\n"
-        "- TELITI membedakan bahan pasar tradisional Indonesia yang sering keliru:\n"
-        "  * 'Nangka muda' (gori): potongan baji/belahan besar daging putih-krem yang berserat kasar dan terlihat deretan lubang/biji lonjong kecil di penampangnya (BUKAN Singkong!).\n"
-        "  * 'Singkong': umbi silinder panjang padat tanpa deretan biji, berkulit cokelat tua.\n"
-        "  * 'Jahe' (daging kuning pucat/krem) vs 'Kunyit' (daging oranye terang) vs 'Lengkuas' (kulit kemerahan, serat putih keras).\n"
-        "  * 'Daun salam' (daun oval lebar polos warna hijau agak kusam/kering) vs 'Daun jeruk' (daun kecil hijau cerah mengkilap berbentuk angka 8 berpinggang).\n"
-        "- Gunakan nama Bahasa Indonesia yang singkat, natural, dan standar (diawali huruf kapital).\n"
-        "- Koordinat box_2d WAJIB berupa 4 bilangan bulat [ymin, xmin, ymax, xmax] berskala 0 sampai 1000 yang pas mengelilingi objek bahan tersebut.\n"
-        "- Field confidence berupa angka desimal 0.70 sampai 0.99 sesuai tingkat kejelasan visual.\n"
-        "Kembalikan HANYA JSON valid sesuai skema."
-    )
-    url = "https://generativelanguage.googleapis.com/v1beta/interactions"
-    headers = {
-        "Content-Type": "application/json",
-        "x-goog-api-key": api_key,
-    }
-    models = [
-        ("gemini-3.5-flash-lite", True, True),
-        ("gemini-3.5-flash-lite", True, True),
-        ("gemini-3.6-flash", True, True),
-        ("gemini-3.5-flash-lite", True, False),
-        ("gemini-3.1-flash-lite", False, False),
-    ]
-    for idx, (model_name, use_schema, use_highres_think) in enumerate(models):
-        image_part = {"type": "image", "data": jpeg_b64, "mime_type": "image/jpeg"}
-        if use_highres_think:
-            image_part["resolution"] = "ultra_high"
-        body = {
-            "model": model_name,
-            "input": [
-                {"type": "text", "text": prompt},
-                image_part,
-            ],
-            "store": False,
-        }
-        if use_highres_think:
-            body["generation_config"] = {
-                "temperature": 0.0,
-                "thinking_level": "medium",
-            }
-        else:
-            body["generation_config"] = {"temperature": 0.0}
-        if use_schema:
-            body["response_mime_type"] = "application/json"
-            body["response_format"] = VISION_DETECT_SCHEMA
-        try:
-            resp = requests.post(url, headers=headers, json=body, timeout=22)
-        except requests.RequestException:
-            continue
-        if not resp.ok:
-            if resp.status_code in (429, 503) and idx == 0:
-                time.sleep(0.8)
-            continue
-        text = extract_interaction_text(resp.json())
-        if not text:
-            continue
-        try:
-            parsed = extract_json_object(text)
-        except Exception:
-            continue
-        raw_items = parsed.get("items") if isinstance(parsed, dict) else []
-        if not isinstance(raw_items, list):
-            continue
-
-        boxes = []
-        for item in raw_items:
-            if not isinstance(item, dict):
-                continue
-            label = normalize_detected_label(item.get("name", ""))
-            if not label:
-                continue
-            try:
-                conf = max(0.50, min(0.99, float(item.get("confidence", 0.90))))
-            except (TypeError, ValueError):
-                conf = 0.90
-            b2d = item.get("box_2d")
-            if isinstance(b2d, list) and len(b2d) == 4:
-                try:
-                    ymin, xmin, ymax, xmax = [max(0, min(1000, int(round(float(v))))) for v in b2d]
-                except (TypeError, ValueError):
-                    continue
-                if ymax > ymin and xmax > xmin:
-                    xyxy = [
-                        (xmin / 1000.0) * img_w,
-                        (ymin / 1000.0) * img_h,
-                        (xmax / 1000.0) * img_w,
-                        (ymax / 1000.0) * img_h,
-                    ]
-                    boxes.append({"xyxy": xyxy, "label": label, "conf": conf, "source": "vision"})
-        if boxes:
-            return boxes, model_name
-    return [], None
-
-
 RECIPE_JSON_SCHEMA = {
     "type": "object",
     "properties": {
@@ -893,6 +764,7 @@ class DapurVisionHandler(SimpleHTTPRequestHandler):
                 {
                     "ok": True,
                     "model": format_models_label(active_paths),
+                    "detectionEngine": "yolov8-local",
                     "isCustomModel": any(is_custom_weights(p) for p in active_paths),
                     "aiConfigured": provider is not None,
                     "aiProvider": provider,
@@ -1086,26 +958,8 @@ class DapurVisionHandler(SimpleHTTPRequestHandler):
                     xyxy = [float(v) for v in box.xyxy[0].tolist()]
                     yolo_boxes.append({"xyxy": xyxy, "label": label, "conf": conf, "source": "yolo"})
 
-            # Stage 2: Hybrid Gemini Vision verification & full-scene ingredient detection
-            vision_boxes = []
-            vision_model = None
-            provider, api_key = get_ai_config()
-            if provider == "gemini" and api_key:
-                fh, fw = frame.shape[:2]
-                v_ok, v_jpg = cv2.imencode(".jpg", frame, [int(cv2.IMWRITE_JPEG_QUALITY), 80])
-                if v_ok:
-                    v_b64 = base64.b64encode(v_jpg.tobytes()).decode("ascii")
-                    vision_boxes, vision_model = detect_ingredients_with_gemini_vision(api_key, v_b64, fw, fh)
-
-            if vision_boxes:
-                # Keep Gemini Vision verified detections; fuse matching YOLO boxes & drop false positives
-                vision_labels = {b["label"].lower() for b in vision_boxes}
-                candidate_boxes = list(vision_boxes)
-                for yb in yolo_boxes:
-                    if yb["label"].lower() in vision_labels:
-                        candidate_boxes.append(yb)
-            else:
-                candidate_boxes = yolo_boxes
+            # 100% Pure YOLOv8 object detection (best.pt + best_bumbu.pt); Gemini AI is used ONLY for recipe generation.
+            candidate_boxes = yolo_boxes
 
             # Deduplicate overlapping boxes keeping highest confidence
             candidate_boxes.sort(key=lambda b: b["conf"], reverse=True)
@@ -1113,7 +967,7 @@ class DapurVisionHandler(SimpleHTTPRequestHandler):
             for cand in candidate_boxes:
                 duplicate = any(
                     cand["label"].lower() == kept["label"].lower()
-                    and compute_iou(cand["xyxy"], kept["xyxy"]) > 0.35
+                    and compute_iou(cand["xyxy"], kept["xyxy"]) > 0.45
                     for kept in merged_boxes
                 )
                 if not duplicate:
@@ -1136,8 +990,6 @@ class DapurVisionHandler(SimpleHTTPRequestHandler):
                 for name, conf in sorted(best_by_name.items(), key=lambda item: item[1], reverse=True)
             ]
             model_display = format_models_label(active_paths)
-            if vision_model:
-                model_display = f"{model_display} + Vision"
             self._send_json(
                 200,
                 {
@@ -1145,6 +997,7 @@ class DapurVisionHandler(SimpleHTTPRequestHandler):
                     "annotatedImage": annotated_b64,
                     "ignoredNonFoodCount": ignored_non_food,
                     "model": model_display,
+                    "detectionEngine": "yolov8-local",
                     "isCustomModel": any_custom or any(is_custom_weights(p) for p in active_paths),
                 },
             )

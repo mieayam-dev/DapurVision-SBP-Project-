@@ -15,6 +15,7 @@
     currentView: "beranda",
     currentRecipeId: null,
     backendOnline: null,
+    detectionEngine: "yolov8-local",
     aiConfigured: false,
     aiProvider: null,
     photoFile: null,
@@ -684,7 +685,8 @@
         state.backendOnline = true;
         state.aiConfigured = Boolean(info.aiConfigured);
         state.aiProvider = info.aiProvider || null;
-        state.modelName = info.model || "yolov8n.pt";
+        state.modelName = info.model || "best.pt + best_bumbu.pt";
+        state.detectionEngine = info.detectionEngine || "yolov8-local";
         state.isCustomModel = Boolean(info.isCustomModel);
       } else {
         state.backendOnline = false;
@@ -706,10 +708,10 @@
     const yoloLabel = state.isCustomModel ? `YOLOv8 Custom (${state.modelName})` : "YOLOv8";
     if (state.aiConfigured) {
       els.backendStatus.classList.add("is-online");
-      els.backendStatus.textContent = `${yoloLabel} + AI siap (${capitalize(state.aiProvider)})`;
+      els.backendStatus.textContent = `${yoloLabel} | Resep AI (${capitalize(state.aiProvider)})`;
     } else {
       els.backendStatus.classList.add("is-offline");
-      els.backendStatus.textContent = `${yoloLabel} aktif, API key AI belum diatur`;
+      els.backendStatus.textContent = `${yoloLabel} aktif, API key AI resep belum diatur`;
     }
   }
 
@@ -721,25 +723,46 @@
     els.runYoloBtn.disabled = true;
 
     let detectedAny = false;
+    const loadingTextEl = els.analysisLoading.querySelector("span:last-child");
+    const defaultLoadingText = loadingTextEl ? loadingTextEl.textContent : "";
 
     try {
-      const response = await fetch("/api/detect", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          image: state.photoDataUrl,
-          filename: state.photoFile ? state.photoFile.name : "upload.jpg"
-        })
-      });
+      let data;
+      if (state.detectionEngine === "yolov8-onnx-browser" && window.DapurYoloOnnx) {
+        data = await window.DapurYoloOnnx.detectDataUrl(state.photoDataUrl, {
+          onProgress: (msg) => {
+            if (loadingTextEl) loadingTextEl.textContent = msg;
+          }
+        });
+      } else {
+        const response = await fetch("/api/detect", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            image: state.photoDataUrl,
+            filename: state.photoFile ? state.photoFile.name : "upload.jpg"
+          })
+        });
 
-      if (!response.ok) {
-        const errBody = await response.json().catch(() => ({}));
-        throw new Error(errBody.error || `Server mengembalikan status ${response.status}`);
+        if (!response.ok) {
+          const errBody = await response.json().catch(() => ({}));
+          throw new Error(errBody.error || `Server mengembalikan status ${response.status}`);
+        }
+
+        data = await response.json();
+        if (data.detectionEngine === "yolov8-onnx-browser" && window.DapurYoloOnnx) {
+          state.detectionEngine = "yolov8-onnx-browser";
+          data = await window.DapurYoloOnnx.detectDataUrl(state.photoDataUrl, {
+            onProgress: (msg) => {
+              if (loadingTextEl) loadingTextEl.textContent = msg;
+            }
+          });
+        }
       }
 
-      const data = await response.json();
       state.backendOnline = true;
       if (data.model) state.modelName = data.model;
+      if (data.detectionEngine) state.detectionEngine = data.detectionEngine;
       if (typeof data.isCustomModel === "boolean") state.isCustomModel = data.isCustomModel;
       renderBackendStatus();
 
@@ -786,15 +809,27 @@
           `${detections.length} bahan terdeteksi oleh YOLOv8. Periksa daftar bahan lalu klik Buat rekomendasi resep.`
         );
       }
-    } catch {
-      state.backendOnline = false;
-      renderBackendStatus();
-      showAnalysisError(
-        "Server YOLOv8 lokal belum terhubung",
-        "Jalankan python server.py untuk mengaktifkan deteksi foto dan generator resep AI."
-      );
-      announce("Gagal menghubungi server YOLOv8 lokal.");
+    } catch (err) {
+      if (state.detectionEngine === "yolov8-onnx-browser") {
+        showAnalysisError(
+          "Gagal memuat atau menjalankan model YOLOv8 ONNX",
+          (err && err.message) ||
+            "Periksa koneksi internet untuk memuat model YOLOv8 ONNX pertama kali, lalu coba lagi."
+        );
+        announce("Gagal menjalankan deteksi YOLOv8 ONNX.");
+      } else {
+        state.backendOnline = false;
+        renderBackendStatus();
+        showAnalysisError(
+          "Server YOLOv8 lokal belum terhubung",
+          "Jalankan python server.py untuk mengaktifkan deteksi foto dan generator resep AI."
+        );
+        announce("Gagal menghubungi server YOLOv8 lokal.");
+      }
     } finally {
+      if (loadingTextEl && defaultLoadingText) {
+        loadingTextEl.textContent = defaultLoadingText;
+      }
       els.analysisLoading.hidden = true;
       els.analysisDropzone.classList.remove("is-scanning");
       els.runYoloBtn.disabled = !state.photoDataUrl;
