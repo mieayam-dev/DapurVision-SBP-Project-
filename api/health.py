@@ -11,7 +11,8 @@ class handler(BaseHTTPRequestHandler):
             200,
             {
                 "ok": True,
-                "model": "Cloud Vision AI",
+                "model": "best.onnx + best_bumbu.onnx",
+                "detectionEngine": "yolov8-onnx-browser",
                 "isCustomModel": True,
                 "aiConfigured": provider is not None,
                 "aiProvider": provider,
