@@ -336,6 +336,7 @@ def draw_ensemble_boxes(frame, boxes):
     thickness = max(2, int(round(min(w, h) / 360.0)))
     box_color = (64, 89, 23)  # #175940 botanical green in BGR
 
+    placed_labels = []
     for item in boxes:
         x1, y1, x2, y2 = [int(round(v)) for v in item["xyxy"]]
         x1 = max(0, min(w - 1, x1))
@@ -347,14 +348,33 @@ def draw_ensemble_boxes(frame, boxes):
         text = f"{item['label']} {int(round(item['conf'] * 100))}%"
         (tw, th), baseline = cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX, scale, max(1, thickness - 1))
         pad_x, pad_y = 6, 4
-        ty1 = max(0, y1 - th - baseline - pad_y * 2)
-        ty2 = ty1 + th + baseline + pad_y * 2
-        tx2 = min(w - 1, x1 + tw + pad_x * 2)
-        cv2.rectangle(canvas, (x1, ty1), (tx2, ty2), box_color, -1)
+        lw = tw + pad_x * 2
+        lh = th + baseline + pad_y * 2
+        tx1 = min(max(0, x1), max(0, w - lw - 1))
+        ty1 = max(0, y1 - lh)
+
+        for _ in range(8):
+            overlap = any(
+                not (tx1 + lw <= px1 or tx1 >= px2 or ty1 + lh <= py1 or ty1 >= py2)
+                for px1, py1, px2, py2 in placed_labels
+            )
+            if not overlap:
+                break
+            next_y = ty1 + lh + 2
+            if next_y + lh <= h:
+                ty1 = next_y
+            else:
+                ty1 = max(0, ty1 - lh - 2)
+                break
+
+        ty2 = min(h - 1, ty1 + lh)
+        tx2 = min(w - 1, tx1 + lw)
+        placed_labels.append((tx1, ty1, tx2, ty2))
+        cv2.rectangle(canvas, (tx1, ty1), (tx2, ty2), box_color, -1)
         cv2.putText(
             canvas,
             text,
-            (x1 + pad_x, ty2 - baseline - pad_y),
+            (tx1 + pad_x, ty2 - baseline - pad_y),
             cv2.FONT_HERSHEY_SIMPLEX,
             scale,
             (255, 255, 255),
@@ -589,15 +609,19 @@ VISION_DETECT_SCHEMA = {
 
 def detect_ingredients_with_gemini_vision(api_key, jpeg_b64, img_w, img_h):
     prompt = (
-        "Kamu adalah sistem computer vision deteksi objek bahan makanan dan bumbu dapur Indonesia yang sangat teliti.\n"
-        "Periksa foto ini secara cermat dan deteksi SEMUA bahan makanan, sayuran, protein, buah, dan bumbu dapur yang benar-benar terlihat di foto "
-        "(contoh: Tomat, Cabai merah, Cabai rawit, Bawang merah, Bawang putih, Kunyit, Jahe, Lengkuas, Kencur, Serai, Daun jeruk, Daun salam, "
-        "Jeruk nipis, Kemiri, Ketumbar, Merica, Telur, Tahu, Tempe, Ayam, Daging sapi, Ikan, Udang, Wortel, Kentang, Bayam, Kol, Paprika, dll).\n\n"
+        "Kamu adalah sistem computer vision deteksi objek bahan makanan, sayuran pasar, dan bumbu dapur Indonesia yang sangat teliti.\n"
+        "Pindai foto ini secara menyeluruh dari kiri atas, kanan atas, tengah, kiri bawah, hingga kanan bawah agar TIDAK ADA satu pun bahan yang terlewat.\n"
+        "Deteksi SEMUA bahan makanan, sayuran, protein, buah, dan bumbu/rempah (baik utuh, irisan, maupun bubuk/biji di dalam mangkuk) yang benar-benar terlihat di foto "
+        "(contoh: Tomat, Cabai merah, Cabai rawit, Bawang merah, Bawang putih, Bawang bombay, Kunyit, Jahe, Lengkuas, Kencur, Serai, Daun jeruk, Daun salam, "
+        "Jeruk nipis, Kemiri, Ketumbar, Merica, Cengkeh, Kayu manis, Gula merah, Gula aren, Nangka muda, Labu siam, Terong, Kacang panjang, Timun, Jagung manis, "
+        "Telur, Tahu, Tempe, Ayam, Daging sapi, Ikan, Udang, Wortel, Kentang, Bayam, Kangkung, Kol, dll).\n\n"
         "Aturan ketat:\n"
         "- HANYA deteksi bahan pangan/bumbu yang bisa dimakan dan jelas terlihat di foto. Jangan mengarang bahan yang tidak ada.\n"
-        "- ABAIKAN semua benda non-makanan: talenan, cobek, ulekan, mangkuk, piring, keranjang anyaman, kain, meja, dinding, jendela.\n"
-        "- Gunakan nama Bahasa Indonesia yang singkat, natural, dan standar (diawali huruf kapital, misal 'Bawang merah', 'Cabai merah', 'Daun jeruk', 'Jeruk nipis', 'Ketumbar', 'Merica', 'Kunyit', 'Jahe', 'Serai', 'Kemiri', 'Tomat').\n"
-        "- Jika bahan sejenis berkelompok (misal beberapa siung bawang putih, beberapa cabai merah, atau semangkuk ketumbar), buat 1 kotak box_2d rapi yang membungkus kelompok bahan tersebut.\n"
+        "- ABAIKAN wadah/benda non-makanan (talenan, cobek, mangkuk, piring, keranjang rotan, kain, plastik, meja, dinding), TETAPI tetap deteksi bahan makanan atau rempah/bubuk/gula yang berada DI DALAM wadah tersebut.\n"
+        "- PISAHKAN jenis bumbu atau rempah yang berbeda walaupun letaknya berdekatan/menempel: misalnya bedakan dan buat kotak terpisah untuk Ketumbar (biji bulat kecil kecokelatan beralur), Merica (biji bulat mulus putih/krem/hitam), dan Cengkeh (rempah kering cokelat tua berbentuk paku kecil).\n"
+        "- Teliti membedakan bahan pasar Indonesia yang sering mirip: Nangka muda/gori (potongan besar daging putih/krem berserat kasar dengan kulit hijau berduri) BERBEDA dengan Singkong (umbi lonjong berkulit cokelat keras); Jahe (daging kuning pucat/krem) BERBEDA dengan Kunyit (daging oranye terang); Labu siam (buah hijau berlekuk/oval) BERBEDA dengan Pare (lonjong panjang berbintil).\n"
+        "- Gunakan nama Bahasa Indonesia yang singkat, natural, dan standar (diawali huruf kapital, misal 'Bawang merah', 'Cabai merah', 'Cengkeh', 'Kayu manis', 'Ketumbar', 'Merica', 'Kunyit', 'Jahe', 'Serai', 'Kemiri', 'Nangka muda').\n"
+        "- Jika bahan sejenis berkelompok, buat 1 kotak box_2d rapi yang membungkus kelompok bahan tersebut tanpa mencaplok bahan jenis lain di sebelahnya.\n"
         "- Koordinat box_2d WAJIB berupa 4 bilangan bulat [ymin, xmin, ymax, xmax] berskala 0 sampai 1000 yang pas mengelilingi objek bahan tersebut.\n"
         "- Field confidence berupa angka desimal 0.70 sampai 0.99 sesuai tingkat kejelasan visual.\n"
         "Kembalikan HANYA JSON valid sesuai skema."
