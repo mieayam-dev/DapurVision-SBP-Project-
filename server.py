@@ -592,6 +592,7 @@ VISION_DETECT_SCHEMA = {
             "items": {
                 "type": "object",
                 "properties": {
+                    "visual_clue": {"type": "string"},
                     "name": {"type": "string"},
                     "confidence": {"type": "number"},
                     "box_2d": {
@@ -599,7 +600,7 @@ VISION_DETECT_SCHEMA = {
                         "items": {"type": "integer"},
                     },
                 },
-                "required": ["name", "confidence", "box_2d"],
+                "required": ["visual_clue", "name", "confidence", "box_2d"],
             },
         }
     },
@@ -608,20 +609,23 @@ VISION_DETECT_SCHEMA = {
 
 
 def detect_ingredients_with_gemini_vision(api_key, jpeg_b64, img_w, img_h):
+    import time
+
     prompt = (
-        "Kamu adalah sistem computer vision deteksi objek bahan makanan, sayuran pasar, dan bumbu dapur Indonesia yang sangat teliti.\n"
-        "Pindai foto ini secara menyeluruh dari kiri atas, kanan atas, tengah, kiri bawah, hingga kanan bawah agar TIDAK ADA satu pun bahan yang terlewat.\n"
-        "Deteksi SEMUA bahan makanan, sayuran, protein, buah, dan bumbu/rempah (baik utuh, irisan, maupun bubuk/biji di dalam mangkuk) yang benar-benar terlihat di foto "
-        "(contoh: Tomat, Cabai merah, Cabai rawit, Bawang merah, Bawang putih, Bawang bombay, Kunyit, Jahe, Lengkuas, Kencur, Serai, Daun jeruk, Daun salam, "
-        "Jeruk nipis, Kemiri, Ketumbar, Merica, Cengkeh, Kayu manis, Gula merah, Gula aren, Nangka muda, Labu siam, Terong, Kacang panjang, Timun, Jagung manis, "
-        "Telur, Tahu, Tempe, Ayam, Daging sapi, Ikan, Udang, Wortel, Kentang, Bayam, Kangkung, Kol, dll).\n\n"
+        "Kamu adalah sistem computer vision deteksi bahan makanan, sayuran pasar tradisional Indonesia, dan bumbu dapur Nusantara yang sangat teliti.\n"
+        "Pindai seluruh foto secara sistematis dari kiri atas, kanan atas, tengah, kiri bawah, hingga kanan bawah agar TIDAK ADA satu pun bahan yang terlewat.\n"
+        "Untuk setiap bahan makanan/rempah yang terlihat, isi dulu 'visual_clue' (ciri warna, bentuk, tekstur singkat 3-6 kata) baru tentukan 'name' yang paling tepat.\n\n"
         "Aturan ketat:\n"
         "- HANYA deteksi bahan pangan/bumbu yang bisa dimakan dan jelas terlihat di foto. Jangan mengarang bahan yang tidak ada.\n"
-        "- ABAIKAN wadah/benda non-makanan (talenan, cobek, mangkuk, piring, keranjang rotan, kain, plastik, meja, dinding), TETAPI tetap deteksi bahan makanan atau rempah/bubuk/gula yang berada DI DALAM wadah tersebut.\n"
-        "- PISAHKAN jenis bumbu atau rempah yang berbeda walaupun letaknya berdekatan/menempel: misalnya bedakan dan buat kotak terpisah untuk Ketumbar (biji bulat kecil kecokelatan beralur), Merica (biji bulat mulus putih/krem/hitam), dan Cengkeh (rempah kering cokelat tua berbentuk paku kecil).\n"
-        "- Teliti membedakan bahan pasar Indonesia yang sering mirip: Nangka muda/gori (potongan besar daging putih/krem berserat kasar dengan kulit hijau berduri) BERBEDA dengan Singkong (umbi lonjong berkulit cokelat keras); Jahe (daging kuning pucat/krem) BERBEDA dengan Kunyit (daging oranye terang); Labu siam (buah hijau berlekuk/oval) BERBEDA dengan Pare (lonjong panjang berbintil).\n"
-        "- Gunakan nama Bahasa Indonesia yang singkat, natural, dan standar (diawali huruf kapital, misal 'Bawang merah', 'Cabai merah', 'Cengkeh', 'Kayu manis', 'Ketumbar', 'Merica', 'Kunyit', 'Jahe', 'Serai', 'Kemiri', 'Nangka muda').\n"
-        "- Jika bahan sejenis berkelompok, buat 1 kotak box_2d rapi yang membungkus kelompok bahan tersebut tanpa mencaplok bahan jenis lain di sebelahnya.\n"
+        "- ABAIKAN wadah/benda non-makanan (talenan, cobek, mangkuk, piring, keranjang rotan, kain, plastik, meja, dinding), TETAPI tetap deteksi bahan makanan, rempah, bubuk, atau gula yang berada DI DALAM wadah tersebut.\n"
+        "- JANGAN tambahkan kata 'iris', 'potong', 'utuh', atau 'kupas' pada field 'name'. Gunakan nama bahan standar saja (misal 'Cabai merah', 'Kunyit', 'Jahe', 'Bawang merah').\n"
+        "- PISAHKAN setiap jenis biji/rempah kecil yang letaknya bersebelahan: periksa perbedaan warna & permukaan! Biji cokelat kecil beralur = 'Ketumbar'; biji bulat mulus berwarna putih/krem pucat = 'Merica'; rempah kering cokelat tua berbentuk paku kecil = 'Cengkeh'. Jika ketiganya ada berdampingan, wajib buat kotak terpisah untuk masing-masing!\n"
+        "- TELITI membedakan bahan pasar tradisional Indonesia yang sering keliru:\n"
+        "  * 'Nangka muda' (gori): potongan baji/belahan besar daging putih-krem yang berserat kasar dan terlihat deretan lubang/biji lonjong kecil di penampangnya (BUKAN Singkong!).\n"
+        "  * 'Singkong': umbi silinder panjang padat tanpa deretan biji, berkulit cokelat tua.\n"
+        "  * 'Jahe' (daging kuning pucat/krem) vs 'Kunyit' (daging oranye terang) vs 'Lengkuas' (kulit kemerahan, serat putih keras).\n"
+        "  * 'Daun salam' (daun oval lebar polos warna hijau agak kusam/kering) vs 'Daun jeruk' (daun kecil hijau cerah mengkilap berbentuk angka 8 berpinggang).\n"
+        "- Gunakan nama Bahasa Indonesia yang singkat, natural, dan standar (diawali huruf kapital).\n"
         "- Koordinat box_2d WAJIB berupa 4 bilangan bulat [ymin, xmin, ymax, xmax] berskala 0 sampai 1000 yang pas mengelilingi objek bahan tersebut.\n"
         "- Field confidence berupa angka desimal 0.70 sampai 0.99 sesuai tingkat kejelasan visual.\n"
         "Kembalikan HANYA JSON valid sesuai skema."
@@ -632,28 +636,41 @@ def detect_ingredients_with_gemini_vision(api_key, jpeg_b64, img_w, img_h):
         "x-goog-api-key": api_key,
     }
     models = [
-        ("gemini-3.5-flash", True),
-        ("gemini-3.5-flash-lite", True),
-        ("gemini-3.5-flash-lite", False),
-        ("gemini-3.1-flash-lite", False),
+        ("gemini-3.5-flash-lite", True, True),
+        ("gemini-3.5-flash-lite", True, True),
+        ("gemini-3.6-flash", True, True),
+        ("gemini-3.5-flash-lite", True, False),
+        ("gemini-3.1-flash-lite", False, False),
     ]
-    for model_name, use_schema in models:
+    for idx, (model_name, use_schema, use_highres_think) in enumerate(models):
+        image_part = {"type": "image", "data": jpeg_b64, "mime_type": "image/jpeg"}
+        if use_highres_think:
+            image_part["resolution"] = "ultra_high"
         body = {
             "model": model_name,
             "input": [
                 {"type": "text", "text": prompt},
-                {"type": "image", "data": jpeg_b64, "mime_type": "image/jpeg"},
+                image_part,
             ],
             "store": False,
         }
+        if use_highres_think:
+            body["generation_config"] = {
+                "temperature": 0.0,
+                "thinking_level": "medium",
+            }
+        else:
+            body["generation_config"] = {"temperature": 0.0}
         if use_schema:
             body["response_mime_type"] = "application/json"
             body["response_format"] = VISION_DETECT_SCHEMA
         try:
-            resp = requests.post(url, headers=headers, json=body, timeout=20)
+            resp = requests.post(url, headers=headers, json=body, timeout=22)
         except requests.RequestException:
             continue
         if not resp.ok:
+            if resp.status_code in (429, 503) and idx == 0:
+                time.sleep(0.8)
             continue
         text = extract_interaction_text(resp.json())
         if not text:
