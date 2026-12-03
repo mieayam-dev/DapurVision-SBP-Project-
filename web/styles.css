@@ -997,18 +997,6 @@ p {
   gap: 8px;
 }
 
-.upload-actions-row {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
-}
-
-@media (max-width: 560px) {
-  .upload-actions-row {
-    grid-template-columns: 1fr;
-  }
-}
-
 .control-hint {
   font-size: 0.86rem;
   color: var(--ink-secondary);

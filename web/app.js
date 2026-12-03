@@ -56,16 +56,7 @@
     announcer: document.getElementById("live-announcer"),
     accountBtn: document.getElementById("account-btn"),
 
-    backendStatus: document.getElementById("backend-status"),
-    analysisDropzone: document.getElementById("analysis-dropzone"),
-    analysisFileInput: document.getElementById("analysis-file-input"),
-    previewEmpty: document.getElementById("preview-empty"),
-    previewLoaded: document.getElementById("preview-loaded"),
-    previewImage: document.getElementById("preview-image"),
-    previewFilename: document.getElementById("preview-filename"),
-    clearPhotoBtn: document.getElementById("clear-photo-btn"),
     toggleAnnotatedBtn: document.getElementById("toggle-annotated-btn"),
-    runVisionBtn: document.getElementById("run-vision-btn"),
     runYoloBtn: document.getElementById("run-yolo-btn"),
     yoloHint: document.getElementById("yolo-hint"),
     analysisLoading: document.getElementById("analysis-loading"),
@@ -617,7 +608,6 @@
     els.previewEmpty.hidden = hasPhoto;
     els.previewLoaded.hidden = !hasPhoto;
     els.clearPhotoBtn.hidden = !hasPhoto;
-    if (els.runVisionBtn) els.runVisionBtn.disabled = !hasPhoto;
     els.runYoloBtn.disabled = !hasPhoto;
 
     if (hasPhoto) {
@@ -627,7 +617,7 @@
       els.previewFilename.textContent = state.photoFile ? state.photoFile.name : "Foto terpilih";
       els.yoloHint.textContent = state.annotatedDataUrl
         ? "Deteksi selesai. Periksa hasil di panel kanan, lalu klik Buat rekomendasi resep."
-        : "Pilih Analisis akurat (Gemini Vision) untuk foto padat/bumbu mirip, atau YOLOv8 untuk deteksi cepat offline.";
+        : "Klik tombol di atas untuk mendeteksi bahan dengan YOLOv8 x Gemini Vision.";
       els.toggleAnnotatedBtn.hidden = !state.annotatedDataUrl;
       els.toggleAnnotatedBtn.textContent = state.showAnnotated
         ? "Tampilkan foto asli"
@@ -704,32 +694,16 @@
   }
 
   function renderBackendStatus() {
-    els.backendStatus.classList.remove("is-online", "is-offline");
-    if (!state.backendOnline) {
-      els.backendStatus.classList.add("is-offline");
-      els.backendStatus.textContent = "Server lokal tidak aktif";
-      return;
-    }
-
-    const yoloLabel = state.isCustomModel ? `YOLOv8 (${state.modelName})` : "YOLOv8";
-    const detectLabel = state.visionConfigured ? `Gemini Vision + ${yoloLabel}` : yoloLabel;
-    if (state.aiConfigured) {
-      els.backendStatus.classList.add("is-online");
-      els.backendStatus.textContent = `${detectLabel} | Resep AI (${capitalize(state.aiProvider)})`;
-    } else {
-      els.backendStatus.classList.add("is-offline");
-      els.backendStatus.textContent = `${detectLabel} aktif, API key AI belum diatur`;
-    }
+    // Status pill removed per simplified UI.
   }
 
-  async function runYoloDetection(modeArg) {
-    const mode = modeArg === "yolo" ? "yolo" : "vision";
+  async function runYoloDetection() {
+    const mode = "hybrid";
     if (!state.photoDataUrl) return;
     state.lastDetectMode = mode;
     hideAnalysisFeedback();
     els.analysisLoading.hidden = false;
     els.analysisDropzone.classList.add("is-scanning");
-    if (els.runVisionBtn) els.runVisionBtn.disabled = true;
     els.runYoloBtn.disabled = true;
 
     let detectedAny = false;
@@ -739,48 +713,36 @@
     const defaultLoadingText = loadingTextEl ? loadingTextEl.textContent : "";
 
     if (loadingTitleEl) {
-      loadingTitleEl.textContent =
-        mode === "vision" ? "Menganalisis foto dengan Gemini Vision" : "Menganalisis foto dengan YOLOv8";
+      loadingTitleEl.textContent = "Menganalisis foto dengan YOLOv8 x Gemini Vision";
     }
     if (loadingTextEl) {
-      loadingTextEl.textContent =
-        mode === "vision"
-          ? "Memindai seluruh bahan, sayur, dan bumbu dapur secara menyeluruh..."
-          : "Menjalankan model deteksi objek YOLOv8...";
+      loadingTextEl.textContent = "Memindai bahan, sayur, dan bumbu dapur secara menyeluruh...";
     }
 
     try {
       let data;
-      if (mode === "yolo" && state.detectionEngine === "yolov8-onnx-browser" && window.DapurYoloOnnx) {
+      const response = await fetch("/api/detect", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode,
+          image: state.photoDataUrl,
+          filename: state.photoFile ? state.photoFile.name : "upload.jpg"
+        })
+      });
+
+      if (!response.ok) {
+        const errBody = await response.json().catch(() => ({}));
+        throw new Error(errBody.error || `Server mengembalikan status ${response.status}`);
+      }
+
+      data = await response.json();
+      if (data.detectionEngine === "yolov8-onnx-browser" && window.DapurYoloOnnx) {
         data = await window.DapurYoloOnnx.detectDataUrl(state.photoDataUrl, {
           onProgress: (msg) => {
             if (loadingTextEl) loadingTextEl.textContent = msg;
           }
         });
-      } else {
-        const response = await fetch("/api/detect", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            mode,
-            image: state.photoDataUrl,
-            filename: state.photoFile ? state.photoFile.name : "upload.jpg"
-          })
-        });
-
-        if (!response.ok) {
-          const errBody = await response.json().catch(() => ({}));
-          throw new Error(errBody.error || `Server mengembalikan status ${response.status}`);
-        }
-
-        data = await response.json();
-        if (data.detectionEngine === "yolov8-onnx-browser" && window.DapurYoloOnnx) {
-          data = await window.DapurYoloOnnx.detectDataUrl(state.photoDataUrl, {
-            onProgress: (msg) => {
-              if (loadingTextEl) loadingTextEl.textContent = msg;
-            }
-          });
-        }
       }
 
       state.backendOnline = true;
@@ -789,7 +751,6 @@
         if (data.model) state.modelName = data.model;
       }
       if (typeof data.isCustomModel === "boolean") state.isCustomModel = data.isCustomModel;
-      renderBackendStatus();
 
       if (data.annotatedImage) {
         state.annotatedDataUrl = data.annotatedImage;
@@ -812,15 +773,9 @@
           ignoredCount > 0
             ? ` (${ignoredCount} objek non-makanan diabaikan oleh filter bahan.)`
             : "";
-        const activeModelNote =
-          sourceTag === "vision"
-            ? "Gemini Vision belum menemukan bahan makanan yang cukup jelas pada foto ini."
-            : state.isCustomModel
-              ? `Model custom (${state.modelName || "best.pt"}) belum mendeteksi bahan yang cukup jelas pada foto ini.`
-              : "Model dasar yolov8n belum mengenali bahan dapur pada foto ini.";
         showAnalysisError(
           "Belum ada bahan makanan yang dikenali otomatis",
-          `${activeModelNote}${extra} Coba tombol deteksi lainnya, foto lebih terang, atau tambahkan bahan secara manual di panel kanan.`
+          `Sistem belum mendeteksi bahan yang cukup jelas pada foto ini.${extra} Coba foto dengan pencahayaan lebih terang atau tambahkan bahan secara manual di panel kanan.`
         );
         announce("Tidak ada bahan makanan yang terdeteksi otomatis.");
       } else {
@@ -833,7 +788,7 @@
         });
         markIngredientsChanged();
         const detectedNames = detections.map((d) => d.name).join(", ");
-        const engineDesc = data.model || (sourceTag === "vision" ? "Gemini Vision" : "YOLOv8");
+        const engineDesc = data.model || "YOLOv8 x Gemini Vision";
         showAnalysisSuccess(
           `Berhasil mendeteksi ${detections.length} bahan via ${engineDesc} (${detectedNames})`,
           "Periksa kotak deteksi pada foto dan daftar bahan di panel kanan. Jika sudah sesuai, klik tombol Buat rekomendasi resep."
@@ -844,28 +799,20 @@
         );
       }
     } catch (err) {
-      if (mode === "vision") {
+      if (state.detectionEngine === "yolov8-onnx-browser") {
         showAnalysisError(
-          "Deteksi Gemini Vision belum berhasil",
+          "Gagal memuat atau menjalankan model deteksi",
           (err && err.message) ||
-            "Server Gemini Vision sedang sibuk atau belum terhubung. Coba lagi atau klik Analisis cepat (YOLOv8)."
+            "Periksa koneksi internet untuk memuat model deteksi, lalu coba lagi."
         );
-        announce("Gagal menjalankan deteksi Gemini Vision.");
-      } else if (state.detectionEngine === "yolov8-onnx-browser") {
-        showAnalysisError(
-          "Gagal memuat atau menjalankan model YOLOv8 ONNX",
-          (err && err.message) ||
-            "Periksa koneksi internet untuk memuat model YOLOv8 ONNX pertama kali, lalu coba lagi."
-        );
-        announce("Gagal menjalankan deteksi YOLOv8 ONNX.");
+        announce("Gagal menjalankan deteksi bahan.");
       } else {
         state.backendOnline = false;
-        renderBackendStatus();
         showAnalysisError(
-          "Server YOLOv8 lokal belum terhubung",
+          "Server deteksi belum terhubung",
           "Jalankan python server.py untuk mengaktifkan deteksi foto dan generator resep AI."
         );
-        announce("Gagal menghubungi server YOLOv8 lokal.");
+        announce("Gagal menghubungi server deteksi lokal.");
       }
     } finally {
       if (loadingTitleEl && defaultLoadingTitle) {
@@ -876,7 +823,6 @@
       }
       els.analysisLoading.hidden = true;
       els.analysisDropzone.classList.remove("is-scanning");
-      if (els.runVisionBtn) els.runVisionBtn.disabled = !state.photoDataUrl;
       els.runYoloBtn.disabled = !state.photoDataUrl;
     }
 
@@ -1704,11 +1650,8 @@
       renderPhotoPreview();
     });
 
-    if (els.runVisionBtn) {
-      els.runVisionBtn.addEventListener("click", () => runYoloDetection("vision"));
-    }
-    els.runYoloBtn.addEventListener("click", () => runYoloDetection("yolo"));
-    els.retryYoloBtn.addEventListener("click", () => runYoloDetection(state.lastDetectMode || "vision"));
+    els.runYoloBtn.addEventListener("click", runYoloDetection);
+    els.retryYoloBtn.addEventListener("click", runYoloDetection);
 
     els.regenerateRecipesBtn.addEventListener("click", () => generateRecipesFromAI(false));
     els.retryRecipesBtn.addEventListener("click", () => generateRecipesFromAI(false));
