@@ -204,9 +204,11 @@
     rawBoxes.sort((a, b) => b.conf - a.conf);
     const kept = [];
     for (const box of rawBoxes) {
-      const dup = kept.some(
-        (k) => k.label.toLowerCase() === box.label.toLowerCase() && computeIoU(k, box) > iouThreshold
-      );
+      const dup = kept.some((k) => {
+        const iou = computeIoU(k, box);
+        const sameLabel = k.label.toLowerCase() === box.label.toLowerCase();
+        return iou > (sameLabel ? iouThreshold : 0.55);
+      });
       if (!dup) kept.push(box);
     }
     return kept;
@@ -217,7 +219,7 @@
     const { manifest, sessions } = await ensureModelsLoaded(onProgress);
 
     const imgsz = manifest.imgsz || 640;
-    const confThreshold = options.confThreshold || manifest.confThreshold || 0.30;
+    const confThreshold = options.confThreshold || manifest.confThreshold || 0.40;
     const iouThreshold = options.iouThreshold || manifest.iouThreshold || 0.45;
 
     if (onProgress) onProgress("Menjalankan deteksi objek YOLOv8...");
@@ -241,13 +243,15 @@
       allBoxes.push(...decoded);
     }
 
-    // Cross-model deduplication (matching server.py behavior)
+    // Cross-model deduplication (suppress same-class duplicates and conflicting labels on the same object)
     allBoxes.sort((a, b) => b.conf - a.conf);
     const merged = [];
     for (const cand of allBoxes) {
-      const dup = merged.some(
-        (k) => k.label.toLowerCase() === cand.label.toLowerCase() && computeIoU(k, cand) > 0.45
-      );
+      const dup = merged.some((k) => {
+        const iou = computeIoU(k, cand);
+        const sameLabel = k.label.toLowerCase() === cand.label.toLowerCase();
+        return iou > (sameLabel ? 0.45 : 0.55);
+      });
       if (!dup) merged.push(cand);
     }
 

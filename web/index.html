@@ -155,17 +155,22 @@
             </div>
 
             <div class="upload-controls">
-              <button type="button" id="run-yolo-btn" class="btn btn-primary" disabled>
-                Analisis bahan dengan YOLOv8
-              </button>
+              <div class="upload-actions-row">
+                <button type="button" id="run-vision-btn" class="btn btn-primary" disabled>
+                  Analisis akurat (Gemini Vision)
+                </button>
+                <button type="button" id="run-yolo-btn" class="btn btn-outline" disabled>
+                  Analisis cepat (YOLOv8)
+                </button>
+              </div>
               <p class="control-hint" id="yolo-hint">Pilih foto terlebih dahulu untuk menjalankan deteksi otomatis.</p>
             </div>
 
             <div id="analysis-loading" class="state-box state-loading" role="status" hidden>
               <span class="spinner" aria-hidden="true"></span>
               <div>
-                <p class="state-title">Menganalisis foto dengan YOLOv8</p>
-                <p class="state-desc">Menunggu hasil deteksi objek dari server lokal.</p>
+                <p class="state-title">Menganalisis foto bahan makanan</p>
+                <p class="state-desc">Menunggu hasil deteksi bahan dari sistem...</p>
               </div>
             </div>
 
@@ -261,7 +266,7 @@
           <div class="locked-panel-body">
             <h2>Belum ada bahan dapur yang dikenali</h2>
             <p class="locked-panel-desc">
-              Daftar resep belum ditampilkan sebelum sistem mengenali bahan dari foto dapurmu. Unggah foto dan jalankan deteksi YOLOv8, maka rekomendasi resep akan langsung muncul di sini.
+              Daftar resep belum ditampilkan sebelum sistem mengenali bahan dari foto dapurmu. Unggah foto dan jalankan analisis bahan, maka rekomendasi resep akan langsung muncul di sini.
             </p>
             <a href="#analisis" class="btn btn-primary" data-nav="analisis">Unggah foto bahan</a>
           </div>

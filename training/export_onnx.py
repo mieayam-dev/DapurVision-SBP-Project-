@@ -84,6 +84,31 @@ CLASS_TRANSLATION = {
     "kayu manis": "Kayu manis",
     "jeruk nipis": "Jeruk nipis",
     "nangka muda": "Nangka muda",
+    "cabai": "Cabai",
+    "bunga lawang": "Bunga lawang",
+    "kapulaga": "Kapulaga",
+    "adas": "Adas",
+    "andaliman": "Andaliman",
+    "asam jawa": "Asam jawa",
+    "daun kemangi": "Daun kemangi",
+    "daun ketumbar": "Daun ketumbar",
+    "gula merah": "Gula merah",
+    "daun bawang": "Daun bawang",
+    "seledri": "Seledri",
+    "selada": "Selada",
+    "jamur": "Jamur",
+    "buncis": "Buncis",
+    "kacang polong": "Kacang polong",
+    "brokoli": "Brokoli",
+    "labu": "Labu",
+    "lobak": "Lobak",
+    "ubi": "Ubi",
+    "nasi": "Nasi",
+    "kelapa": "Kelapa",
+    "alpukat": "Alpukat",
+    "pisang": "Pisang",
+    "pepaya": "Pepaya",
+    "zucchini": "Zucchini",
 }
 
 
@@ -109,7 +134,7 @@ def main():
 
     manifest = {
         "imgsz": IMGSZ,
-        "confThreshold": 0.30,
+        "confThreshold": 0.40,
         "iouThreshold": 0.45,
         "models": [],
     }

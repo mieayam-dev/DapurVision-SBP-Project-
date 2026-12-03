@@ -4,7 +4,8 @@ __pycache__/
 *.pyc
 data/*.db
 models/*.pt
-yolov8n.pt
+yolov8*.pt
+yolo*.pt
 input_images/
 output/
 runs/

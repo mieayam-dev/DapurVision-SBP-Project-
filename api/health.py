@@ -13,6 +13,7 @@ class handler(BaseHTTPRequestHandler):
                 "ok": True,
                 "model": "best.onnx + best_bumbu.onnx",
                 "detectionEngine": "yolov8-onnx-browser",
+                "visionConfigured": provider == "gemini",
                 "isCustomModel": True,
                 "aiConfigured": provider is not None,
                 "aiProvider": provider,
