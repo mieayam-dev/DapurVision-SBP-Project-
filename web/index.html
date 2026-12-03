@@ -116,7 +116,6 @@
             <h1>Unggah bahan yang kamu punya</h1>
             <p class="page-sub">Pastikan bahan terlihat jelas dan tidak saling bertumpuk agar mudah dikenali.</p>
           </div>
-          <div id="backend-status" class="status-tag" role="status">Memeriksa server YOLOv8...</div>
         </div>
 
         <div class="analysis-grid">
@@ -155,14 +154,9 @@
             </div>
 
             <div class="upload-controls">
-              <div class="upload-actions-row">
-                <button type="button" id="run-vision-btn" class="btn btn-primary" disabled>
-                  Analisis akurat (Gemini Vision)
-                </button>
-                <button type="button" id="run-yolo-btn" class="btn btn-outline" disabled>
-                  Analisis cepat (YOLOv8)
-                </button>
-              </div>
+              <button type="button" id="run-yolo-btn" class="btn btn-primary" disabled>
+                Analisis cepat YOLOv8 x Gemini Vision
+              </button>
               <p class="control-hint" id="yolo-hint">Pilih foto terlebih dahulu untuk menjalankan deteksi otomatis.</p>
             </div>
 

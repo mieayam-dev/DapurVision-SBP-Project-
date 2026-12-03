@@ -930,7 +930,7 @@ class DapurVisionHandler(SimpleHTTPRequestHandler):
                 self._send_json(400, {"error": "Ukuran gambar tidak valid (maksimal 15 MB)."})
                 return
 
-            mode = str(payload.get("mode", "vision")).strip().lower()
+            mode = str(payload.get("mode", "hybrid")).strip().lower()
             image_data = payload.get("image", "")
             if "," in image_data:
                 image_data = image_data.split(",", 1)[1]
@@ -944,69 +944,6 @@ class DapurVisionHandler(SimpleHTTPRequestHandler):
             if frame is None:
                 self._send_json(400, {"error": "File gambar tidak dapat dibaca."})
                 return
-
-            if mode != "yolo":
-                provider, api_key = get_ai_config()
-                if provider == "gemini" and api_key:
-                    from api._core import detect_ingredients_vision
-
-                    fh, fw = frame.shape[:2]
-                    v_ok, v_jpg = cv2.imencode(".jpg", frame, [int(cv2.IMWRITE_JPEG_QUALITY), 84])
-                    if v_ok:
-                        v_b64 = base64.b64encode(v_jpg.tobytes()).decode("ascii")
-                        v_detections, v_boxes, v_model = detect_ingredients_vision(api_key, v_b64, "image/jpeg")
-                        if v_detections:
-                            pixel_boxes = []
-                            for b in v_boxes:
-                                ymin, xmin, ymax, xmax = b["box_2d"]
-                                pixel_boxes.append(
-                                    {
-                                        "xyxy": [
-                                            xmin / 1000.0 * fw,
-                                            ymin / 1000.0 * fh,
-                                            xmax / 1000.0 * fw,
-                                            ymax / 1000.0 * fh,
-                                        ],
-                                        "label": b["name"],
-                                        "conf": b["confidence"],
-                                        "source": "vision",
-                                    }
-                                )
-                            annotated_b64 = ""
-                            annotated = draw_ensemble_boxes(frame, pixel_boxes)
-                            ok_ann, encoded_ann = cv2.imencode(".jpg", annotated, [int(cv2.IMWRITE_JPEG_QUALITY), 80])
-                            if ok_ann:
-                                annotated_b64 = "data:image/jpeg;base64," + base64.b64encode(encoded_ann.tobytes()).decode("ascii")
-                            self._send_json(
-                                200,
-                                {
-                                    "detections": v_detections,
-                                    "boxes": v_boxes,
-                                    "annotatedImage": annotated_b64,
-                                    "ignoredNonFoodCount": 0,
-                                    "model": f"Gemini Vision ({v_model})",
-                                    "detectionEngine": "gemini-vision",
-                                    "isCustomModel": True,
-                                },
-                            )
-                            return
-                        if mode == "vision":
-                            self._send_json(
-                                502,
-                                {
-                                    "error": "Gemini Vision sedang padat atau tidak menemukan bahan yang jelas. Coba lagi atau klik Analisis cepat (YOLOv8)."
-                                },
-                            )
-                            return
-                elif mode == "vision":
-                    self._send_json(
-                        503,
-                        {
-                            "error": "GEMINI_API_KEY belum diatur pada .env. Gunakan tombol Analisis cepat (YOLOv8).",
-                            "code": "AI_KEY_MISSING",
-                        },
-                    )
-                    return
 
             active_models = get_models()
             active_paths = [p for _, p in active_models]
@@ -1045,8 +982,47 @@ class DapurVisionHandler(SimpleHTTPRequestHandler):
                     xyxy = [float(v) for v in box.xyxy[0].tolist()]
                     yolo_boxes.append({"xyxy": xyxy, "label": label, "conf": conf, "source": "yolo"})
 
-            # 100% Pure YOLOv8 object detection (best.pt + best_bumbu.pt); Gemini AI is used ONLY for recipe generation.
-            candidate_boxes = yolo_boxes
+            vision_boxes = []
+            vision_model = None
+            if mode != "yolo":
+                provider, api_key = get_ai_config()
+                if provider == "gemini" and api_key:
+                    from api._core import detect_ingredients_vision
+
+                    fh, fw = frame.shape[:2]
+                    v_ok, v_jpg = cv2.imencode(".jpg", frame, [int(cv2.IMWRITE_JPEG_QUALITY), 84])
+                    if v_ok:
+                        v_b64 = base64.b64encode(v_jpg.tobytes()).decode("ascii")
+                        _, raw_v_boxes, vision_model = detect_ingredients_vision(api_key, v_b64, "image/jpeg")
+                        for b in raw_v_boxes:
+                            ymin, xmin, ymax, xmax = b["box_2d"]
+                            vision_boxes.append(
+                                {
+                                    "xyxy": [
+                                        xmin / 1000.0 * fw,
+                                        ymin / 1000.0 * fh,
+                                        xmax / 1000.0 * fw,
+                                        ymax / 1000.0 * fh,
+                                    ],
+                                    "label": b["name"],
+                                    "conf": b["confidence"],
+                                    "source": "vision",
+                                }
+                            )
+
+            if vision_boxes:
+                # Hybrid YOLOv8 x Gemini Vision: keep Gemini-verified classes and reinforce with matching YOLO boxes
+                vision_labels = {b["label"].lower() for b in vision_boxes}
+                candidate_boxes = list(vision_boxes)
+                for yb in yolo_boxes:
+                    if yb["label"].lower() in vision_labels:
+                        candidate_boxes.append(yb)
+                engine_used = "gemini-vision"
+                model_display = f"{format_models_label(active_paths)} x Gemini Vision"
+            else:
+                candidate_boxes = yolo_boxes
+                engine_used = "yolov8-local"
+                model_display = format_models_label(active_paths)
 
             # Deduplicate overlapping boxes (both same-class and conflicting cross-class labels)
             candidate_boxes.sort(key=lambda b: b["conf"], reverse=True)
@@ -1054,7 +1030,7 @@ class DapurVisionHandler(SimpleHTTPRequestHandler):
             for cand in candidate_boxes:
                 duplicate = any(
                     compute_iou(cand["xyxy"], kept["xyxy"])
-                    > (0.45 if cand["label"].lower() == kept["label"].lower() else 0.55)
+                    > (0.35 if cand["label"].lower() == kept["label"].lower() else 0.55)
                     for kept in merged_boxes
                 )
                 if not duplicate:
@@ -1076,7 +1052,6 @@ class DapurVisionHandler(SimpleHTTPRequestHandler):
                 {"name": name, "confidence": round(conf, 4)}
                 for name, conf in sorted(best_by_name.items(), key=lambda item: item[1], reverse=True)
             ]
-            model_display = format_models_label(active_paths)
             self._send_json(
                 200,
                 {
@@ -1084,7 +1059,7 @@ class DapurVisionHandler(SimpleHTTPRequestHandler):
                     "annotatedImage": annotated_b64,
                     "ignoredNonFoodCount": ignored_non_food,
                     "model": model_display,
-                    "detectionEngine": "yolov8-local",
+                    "detectionEngine": engine_used,
                     "isCustomModel": any_custom or any(is_custom_weights(p) for p in active_paths),
                 },
             )
