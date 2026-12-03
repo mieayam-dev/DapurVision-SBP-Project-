@@ -15,6 +15,7 @@ WEB_DIR = os.path.join(BASE_DIR, "web")
 MODELS_DIR = os.path.join(BASE_DIR, "models")
 DEFAULT_STOCK_MODEL = os.path.join(BASE_DIR, "yolov8n.pt")
 ENV_PATH = os.path.join(BASE_DIR, ".env")
+os.environ.setdefault("YOLO_CONFIG_DIR", os.path.join(BASE_DIR, "runs_dapurvision", ".ultralytics"))
 
 # Maps English and Indonesian dataset labels to clean Indonesian ingredient names.
 CLASS_TRANSLATION = {
@@ -179,6 +180,21 @@ CLASS_TRANSLATION = {
     "daun jeruk": "Daun jeruk",
     "tamarind": "Asam jawa",
     "asam jawa": "Asam jawa",
+    "kapulaga": "Kapulaga",
+    "adas": "Adas",
+    "andaliman": "Andaliman",
+    "daun kemangi": "Daun kemangi",
+    "daun ketumbar": "Daun ketumbar",
+    "gula merah": "Gula merah",
+    "nangka muda": "Nangka muda",
+    "labu siam": "Labu siam",
+    "labu": "Labu",
+    "lobak": "Lobak",
+    "selada": "Selada",
+    "kacang polong": "Kacang polong",
+    "zucchini": "Zucchini",
+    "kelapa": "Kelapa",
+    "pepaya": "Pepaya",
     "avocado": "Alpukat",
     "alpukat": "Alpukat",
     "noodle": "Mie",
@@ -765,6 +781,7 @@ class DapurVisionHandler(SimpleHTTPRequestHandler):
                     "ok": True,
                     "model": format_models_label(active_paths),
                     "detectionEngine": "yolov8-local",
+                    "visionConfigured": provider == "gemini",
                     "isCustomModel": any(is_custom_weights(p) for p in active_paths),
                     "aiConfigured": provider is not None,
                     "aiProvider": provider,
@@ -913,6 +930,7 @@ class DapurVisionHandler(SimpleHTTPRequestHandler):
                 self._send_json(400, {"error": "Ukuran gambar tidak valid (maksimal 15 MB)."})
                 return
 
+            mode = str(payload.get("mode", "vision")).strip().lower()
             image_data = payload.get("image", "")
             if "," in image_data:
                 image_data = image_data.split(",", 1)[1]
@@ -927,15 +945,84 @@ class DapurVisionHandler(SimpleHTTPRequestHandler):
                 self._send_json(400, {"error": "File gambar tidak dapat dibaca."})
                 return
 
+            if mode != "yolo":
+                provider, api_key = get_ai_config()
+                if provider == "gemini" and api_key:
+                    from api._core import detect_ingredients_vision
+
+                    fh, fw = frame.shape[:2]
+                    v_ok, v_jpg = cv2.imencode(".jpg", frame, [int(cv2.IMWRITE_JPEG_QUALITY), 84])
+                    if v_ok:
+                        v_b64 = base64.b64encode(v_jpg.tobytes()).decode("ascii")
+                        v_detections, v_boxes, v_model = detect_ingredients_vision(api_key, v_b64, "image/jpeg")
+                        if v_detections:
+                            pixel_boxes = []
+                            for b in v_boxes:
+                                ymin, xmin, ymax, xmax = b["box_2d"]
+                                pixel_boxes.append(
+                                    {
+                                        "xyxy": [
+                                            xmin / 1000.0 * fw,
+                                            ymin / 1000.0 * fh,
+                                            xmax / 1000.0 * fw,
+                                            ymax / 1000.0 * fh,
+                                        ],
+                                        "label": b["name"],
+                                        "conf": b["confidence"],
+                                        "source": "vision",
+                                    }
+                                )
+                            annotated_b64 = ""
+                            annotated = draw_ensemble_boxes(frame, pixel_boxes)
+                            ok_ann, encoded_ann = cv2.imencode(".jpg", annotated, [int(cv2.IMWRITE_JPEG_QUALITY), 80])
+                            if ok_ann:
+                                annotated_b64 = "data:image/jpeg;base64," + base64.b64encode(encoded_ann.tobytes()).decode("ascii")
+                            self._send_json(
+                                200,
+                                {
+                                    "detections": v_detections,
+                                    "boxes": v_boxes,
+                                    "annotatedImage": annotated_b64,
+                                    "ignoredNonFoodCount": 0,
+                                    "model": f"Gemini Vision ({v_model})",
+                                    "detectionEngine": "gemini-vision",
+                                    "isCustomModel": True,
+                                },
+                            )
+                            return
+                        if mode == "vision":
+                            self._send_json(
+                                502,
+                                {
+                                    "error": "Gemini Vision sedang padat atau tidak menemukan bahan yang jelas. Coba lagi atau klik Analisis cepat (YOLOv8)."
+                                },
+                            )
+                            return
+                elif mode == "vision":
+                    self._send_json(
+                        503,
+                        {
+                            "error": "GEMINI_API_KEY belum diatur pada .env. Gunakan tombol Analisis cepat (YOLOv8).",
+                            "code": "AI_KEY_MISSING",
+                        },
+                    )
+                    return
+
             active_models = get_models()
             active_paths = [p for _, p in active_models]
-            conf_threshold = float(os.environ.get("YOLO_CONF", "0.30"))
+            conf_threshold = float(os.environ.get("YOLO_CONF", "0.40"))
             yolo_boxes = []
             ignored_non_food = 0
             any_custom = False
 
             for model, model_path in active_models:
-                results = model.predict(frame, conf=conf_threshold, verbose=False)
+                results = model.predict(
+                    frame,
+                    conf=conf_threshold,
+                    iou=0.45,
+                    agnostic_nms=True,
+                    verbose=False,
+                )
                 if not results:
                     continue
                 result = results[0]
@@ -961,13 +1048,13 @@ class DapurVisionHandler(SimpleHTTPRequestHandler):
             # 100% Pure YOLOv8 object detection (best.pt + best_bumbu.pt); Gemini AI is used ONLY for recipe generation.
             candidate_boxes = yolo_boxes
 
-            # Deduplicate overlapping boxes keeping highest confidence
+            # Deduplicate overlapping boxes (both same-class and conflicting cross-class labels)
             candidate_boxes.sort(key=lambda b: b["conf"], reverse=True)
             merged_boxes = []
             for cand in candidate_boxes:
                 duplicate = any(
-                    cand["label"].lower() == kept["label"].lower()
-                    and compute_iou(cand["xyxy"], kept["xyxy"]) > 0.45
+                    compute_iou(cand["xyxy"], kept["xyxy"])
+                    > (0.45 if cand["label"].lower() == kept["label"].lower() else 0.55)
                     for kept in merged_boxes
                 )
                 if not duplicate:

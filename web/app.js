@@ -16,6 +16,9 @@
     currentRecipeId: null,
     backendOnline: null,
     detectionEngine: "yolov8-local",
+    visionConfigured: false,
+    lastDetectMode: "vision",
+    lastScannedPhoto: "",
     aiConfigured: false,
     aiProvider: null,
     photoFile: null,
@@ -62,6 +65,7 @@
     previewFilename: document.getElementById("preview-filename"),
     clearPhotoBtn: document.getElementById("clear-photo-btn"),
     toggleAnnotatedBtn: document.getElementById("toggle-annotated-btn"),
+    runVisionBtn: document.getElementById("run-vision-btn"),
     runYoloBtn: document.getElementById("run-yolo-btn"),
     yoloHint: document.getElementById("yolo-hint"),
     analysisLoading: document.getElementById("analysis-loading"),
@@ -613,6 +617,7 @@
     els.previewEmpty.hidden = hasPhoto;
     els.previewLoaded.hidden = !hasPhoto;
     els.clearPhotoBtn.hidden = !hasPhoto;
+    if (els.runVisionBtn) els.runVisionBtn.disabled = !hasPhoto;
     els.runYoloBtn.disabled = !hasPhoto;
 
     if (hasPhoto) {
@@ -622,7 +627,7 @@
       els.previewFilename.textContent = state.photoFile ? state.photoFile.name : "Foto terpilih";
       els.yoloHint.textContent = state.annotatedDataUrl
         ? "Deteksi selesai. Periksa hasil di panel kanan, lalu klik Buat rekomendasi resep."
-        : "Klik tombol di atas untuk mendeteksi bahan pada foto dengan YOLOv8.";
+        : "Pilih Analisis akurat (Gemini Vision) untuk foto padat/bumbu mirip, atau YOLOv8 untuk deteksi cepat offline.";
       els.toggleAnnotatedBtn.hidden = !state.annotatedDataUrl;
       els.toggleAnnotatedBtn.textContent = state.showAnnotated
         ? "Tampilkan foto asli"
@@ -687,6 +692,7 @@
         state.aiProvider = info.aiProvider || null;
         state.modelName = info.model || "best.pt + best_bumbu.pt";
         state.detectionEngine = info.detectionEngine || "yolov8-local";
+        state.visionConfigured = Boolean(info.visionConfigured);
         state.isCustomModel = Boolean(info.isCustomModel);
       } else {
         state.backendOnline = false;
@@ -705,30 +711,47 @@
       return;
     }
 
-    const yoloLabel = state.isCustomModel ? `YOLOv8 Custom (${state.modelName})` : "YOLOv8";
+    const yoloLabel = state.isCustomModel ? `YOLOv8 (${state.modelName})` : "YOLOv8";
+    const detectLabel = state.visionConfigured ? `Gemini Vision + ${yoloLabel}` : yoloLabel;
     if (state.aiConfigured) {
       els.backendStatus.classList.add("is-online");
-      els.backendStatus.textContent = `${yoloLabel} | Resep AI (${capitalize(state.aiProvider)})`;
+      els.backendStatus.textContent = `${detectLabel} | Resep AI (${capitalize(state.aiProvider)})`;
     } else {
       els.backendStatus.classList.add("is-offline");
-      els.backendStatus.textContent = `${yoloLabel} aktif, API key AI resep belum diatur`;
+      els.backendStatus.textContent = `${detectLabel} aktif, API key AI belum diatur`;
     }
   }
 
-  async function runYoloDetection() {
+  async function runYoloDetection(modeArg) {
+    const mode = modeArg === "yolo" ? "yolo" : "vision";
     if (!state.photoDataUrl) return;
+    state.lastDetectMode = mode;
     hideAnalysisFeedback();
     els.analysisLoading.hidden = false;
     els.analysisDropzone.classList.add("is-scanning");
+    if (els.runVisionBtn) els.runVisionBtn.disabled = true;
     els.runYoloBtn.disabled = true;
 
     let detectedAny = false;
-    const loadingTextEl = els.analysisLoading.querySelector("span:last-child");
+    const loadingTitleEl = els.analysisLoading.querySelector(".state-title");
+    const loadingTextEl = els.analysisLoading.querySelector(".state-desc");
+    const defaultLoadingTitle = loadingTitleEl ? loadingTitleEl.textContent : "";
     const defaultLoadingText = loadingTextEl ? loadingTextEl.textContent : "";
+
+    if (loadingTitleEl) {
+      loadingTitleEl.textContent =
+        mode === "vision" ? "Menganalisis foto dengan Gemini Vision" : "Menganalisis foto dengan YOLOv8";
+    }
+    if (loadingTextEl) {
+      loadingTextEl.textContent =
+        mode === "vision"
+          ? "Memindai seluruh bahan, sayur, dan bumbu dapur secara menyeluruh..."
+          : "Menjalankan model deteksi objek YOLOv8...";
+    }
 
     try {
       let data;
-      if (state.detectionEngine === "yolov8-onnx-browser" && window.DapurYoloOnnx) {
+      if (mode === "yolo" && state.detectionEngine === "yolov8-onnx-browser" && window.DapurYoloOnnx) {
         data = await window.DapurYoloOnnx.detectDataUrl(state.photoDataUrl, {
           onProgress: (msg) => {
             if (loadingTextEl) loadingTextEl.textContent = msg;
@@ -739,6 +762,7 @@
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
+            mode,
             image: state.photoDataUrl,
             filename: state.photoFile ? state.photoFile.name : "upload.jpg"
           })
@@ -751,7 +775,6 @@
 
         data = await response.json();
         if (data.detectionEngine === "yolov8-onnx-browser" && window.DapurYoloOnnx) {
-          state.detectionEngine = "yolov8-onnx-browser";
           data = await window.DapurYoloOnnx.detectDataUrl(state.photoDataUrl, {
             onProgress: (msg) => {
               if (loadingTextEl) loadingTextEl.textContent = msg;
@@ -761,8 +784,10 @@
       }
 
       state.backendOnline = true;
-      if (data.model) state.modelName = data.model;
-      if (data.detectionEngine) state.detectionEngine = data.detectionEngine;
+      if (data.detectionEngine && data.detectionEngine !== "gemini-vision") {
+        state.detectionEngine = data.detectionEngine;
+        if (data.model) state.modelName = data.model;
+      }
       if (typeof data.isCustomModel === "boolean") state.isCustomModel = data.isCustomModel;
       renderBackendStatus();
 
@@ -781,36 +806,52 @@
 
       const detections = Array.isArray(data.detections) ? data.detections : [];
       const ignoredCount = Number(data.ignoredNonFoodCount || 0);
+      const sourceTag = data.detectionEngine === "gemini-vision" ? "vision" : "yolo";
       if (detections.length === 0) {
         const extra =
           ignoredCount > 0
             ? ` (${ignoredCount} objek non-makanan diabaikan oleh filter bahan.)`
             : "";
-        const activeModelNote = state.isCustomModel
-          ? `Model custom (${state.modelName || "best.pt"}) belum mendeteksi bahan yang cukup jelas pada foto ini.`
-          : "Model dasar yolov8n belum mengenali bahan dapur pada foto ini.";
+        const activeModelNote =
+          sourceTag === "vision"
+            ? "Gemini Vision belum menemukan bahan makanan yang cukup jelas pada foto ini."
+            : state.isCustomModel
+              ? `Model custom (${state.modelName || "best.pt"}) belum mendeteksi bahan yang cukup jelas pada foto ini.`
+              : "Model dasar yolov8n belum mengenali bahan dapur pada foto ini.";
         showAnalysisError(
           "Belum ada bahan makanan yang dikenali otomatis",
-          `${activeModelNote}${extra} Coba foto dengan pencahayaan lebih terang atau tambahkan bahan secara manual di panel kanan.`
+          `${activeModelNote}${extra} Coba tombol deteksi lainnya, foto lebih terang, atau tambahkan bahan secara manual di panel kanan.`
         );
         announce("Tidak ada bahan makanan yang terdeteksi otomatis.");
       } else {
+        if (state.lastScannedPhoto === state.photoDataUrl) {
+          state.ingredients = state.ingredients.filter((item) => item.source === "manual");
+        }
+        state.lastScannedPhoto = state.photoDataUrl;
         detections.forEach((det) => {
-          addOrUpdateIngredient(det.name, "yolo", det.confidence, false);
+          addOrUpdateIngredient(det.name, sourceTag, det.confidence, false);
         });
         markIngredientsChanged();
         const detectedNames = detections.map((d) => d.name).join(", ");
+        const engineDesc = data.model || (sourceTag === "vision" ? "Gemini Vision" : "YOLOv8");
         showAnalysisSuccess(
-          `Berhasil mendeteksi ${detections.length} bahan (${detectedNames})`,
+          `Berhasil mendeteksi ${detections.length} bahan via ${engineDesc} (${detectedNames})`,
           "Periksa kotak deteksi pada foto dan daftar bahan di panel kanan. Jika sudah sesuai, klik tombol Buat rekomendasi resep."
         );
         detectedAny = true;
         announce(
-          `${detections.length} bahan terdeteksi oleh YOLOv8. Periksa daftar bahan lalu klik Buat rekomendasi resep.`
+          `${detections.length} bahan terdeteksi oleh ${engineDesc}. Periksa daftar bahan lalu klik Buat rekomendasi resep.`
         );
       }
     } catch (err) {
-      if (state.detectionEngine === "yolov8-onnx-browser") {
+      if (mode === "vision") {
+        showAnalysisError(
+          "Deteksi Gemini Vision belum berhasil",
+          (err && err.message) ||
+            "Server Gemini Vision sedang sibuk atau belum terhubung. Coba lagi atau klik Analisis cepat (YOLOv8)."
+        );
+        announce("Gagal menjalankan deteksi Gemini Vision.");
+      } else if (state.detectionEngine === "yolov8-onnx-browser") {
         showAnalysisError(
           "Gagal memuat atau menjalankan model YOLOv8 ONNX",
           (err && err.message) ||
@@ -827,11 +868,15 @@
         announce("Gagal menghubungi server YOLOv8 lokal.");
       }
     } finally {
+      if (loadingTitleEl && defaultLoadingTitle) {
+        loadingTitleEl.textContent = defaultLoadingTitle;
+      }
       if (loadingTextEl && defaultLoadingText) {
         loadingTextEl.textContent = defaultLoadingText;
       }
       els.analysisLoading.hidden = true;
       els.analysisDropzone.classList.remove("is-scanning");
+      if (els.runVisionBtn) els.runVisionBtn.disabled = !state.photoDataUrl;
       els.runYoloBtn.disabled = !state.photoDataUrl;
     }
 
@@ -872,8 +917,8 @@
 
     const existing = state.ingredients.find((item) => normalizeIngredient(item.name) === key);
     if (existing) {
-      if (source === "yolo" && typeof confidence === "number") {
-        existing.source = "yolo";
+      if ((source === "yolo" || source === "vision") && typeof confidence === "number") {
+        existing.source = source;
         existing.confidence = Math.max(existing.confidence || 0, confidence);
       }
     } else {
@@ -985,12 +1030,15 @@
       nameSpan.textContent = item.name;
 
       const sourceSpan = document.createElement("span");
-      sourceSpan.className =
-        item.source === "yolo" ? "source-tag source-tag-yolo" : "source-tag";
-      sourceSpan.textContent =
-        item.source === "yolo" && item.confidence !== null
-          ? `YOLOv8 ${Math.round(item.confidence * 100)}%`
-          : "Manual";
+      const isAuto = item.source === "yolo" || item.source === "vision";
+      sourceSpan.className = isAuto ? "source-tag source-tag-yolo" : "source-tag";
+      if (item.source === "vision" && item.confidence !== null) {
+        sourceSpan.textContent = `Gemini Vision ${Math.round(item.confidence * 100)}%`;
+      } else if (item.source === "yolo" && item.confidence !== null) {
+        sourceSpan.textContent = `YOLOv8 ${Math.round(item.confidence * 100)}%`;
+      } else {
+        sourceSpan.textContent = "Manual";
+      }
 
       info.append(nameSpan, sourceSpan);
 
@@ -1656,8 +1704,11 @@
       renderPhotoPreview();
     });
 
-    els.runYoloBtn.addEventListener("click", runYoloDetection);
-    els.retryYoloBtn.addEventListener("click", runYoloDetection);
+    if (els.runVisionBtn) {
+      els.runVisionBtn.addEventListener("click", () => runYoloDetection("vision"));
+    }
+    els.runYoloBtn.addEventListener("click", () => runYoloDetection("yolo"));
+    els.retryYoloBtn.addEventListener("click", () => runYoloDetection(state.lastDetectMode || "vision"));
 
     els.regenerateRecipesBtn.addEventListener("click", () => generateRecipesFromAI(false));
     els.retryRecipesBtn.addEventListener("click", () => generateRecipesFromAI(false));
