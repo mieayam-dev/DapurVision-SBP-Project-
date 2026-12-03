@@ -56,6 +56,13 @@
     announcer: document.getElementById("live-announcer"),
     accountBtn: document.getElementById("account-btn"),
 
+    analysisDropzone: document.getElementById("analysis-dropzone"),
+    analysisFileInput: document.getElementById("analysis-file-input"),
+    previewEmpty: document.getElementById("preview-empty"),
+    previewLoaded: document.getElementById("preview-loaded"),
+    previewImage: document.getElementById("preview-image"),
+    previewFilename: document.getElementById("preview-filename"),
+    clearPhotoBtn: document.getElementById("clear-photo-btn"),
     toggleAnnotatedBtn: document.getElementById("toggle-annotated-btn"),
     runYoloBtn: document.getElementById("run-yolo-btn"),
     yoloHint: document.getElementById("yolo-hint"),
