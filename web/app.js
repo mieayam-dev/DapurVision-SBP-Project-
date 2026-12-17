@@ -624,7 +624,7 @@
       els.previewFilename.textContent = state.photoFile ? state.photoFile.name : "Foto terpilih";
       els.yoloHint.textContent = state.annotatedDataUrl
         ? "Deteksi selesai. Periksa hasil di panel kanan, lalu klik Buat rekomendasi resep."
-        : "Klik tombol di atas untuk mendeteksi bahan dengan YOLOv8 x Gemini Vision.";
+        : "Klik tombol di atas untuk mendeteksi bahan dengan YOLOv8.";
       els.toggleAnnotatedBtn.hidden = !state.annotatedDataUrl;
       els.toggleAnnotatedBtn.textContent = state.showAnnotated
         ? "Tampilkan foto asli"
@@ -720,7 +720,7 @@
     const defaultLoadingText = loadingTextEl ? loadingTextEl.textContent : "";
 
     if (loadingTitleEl) {
-      loadingTitleEl.textContent = "Menganalisis foto dengan YOLOv8 x Gemini Vision";
+      loadingTitleEl.textContent = "Menganalisis foto dengan YOLOv8";
     }
     if (loadingTextEl) {
       loadingTextEl.textContent = "Memindai bahan, sayur, dan bumbu dapur secara menyeluruh...";
@@ -795,14 +795,13 @@
         });
         markIngredientsChanged();
         const detectedNames = detections.map((d) => d.name).join(", ");
-        const engineDesc = data.model || "YOLOv8 x Gemini Vision";
         showAnalysisSuccess(
-          `Berhasil mendeteksi ${detections.length} bahan via ${engineDesc} (${detectedNames})`,
+          `Berhasil mendeteksi ${detections.length} bahan dengan YOLOv8 (${detectedNames})`,
           "Periksa kotak deteksi pada foto dan daftar bahan di panel kanan. Jika sudah sesuai, klik tombol Buat rekomendasi resep."
         );
         detectedAny = true;
         announce(
-          `${detections.length} bahan terdeteksi oleh ${engineDesc}. Periksa daftar bahan lalu klik Buat rekomendasi resep.`
+          `${detections.length} bahan terdeteksi oleh YOLOv8. Periksa daftar bahan lalu klik Buat rekomendasi resep.`
         );
       }
     } catch (err) {
@@ -982,18 +981,7 @@
       nameSpan.className = "ingredient-name";
       nameSpan.textContent = item.name;
 
-      const sourceSpan = document.createElement("span");
-      const isAuto = item.source === "yolo" || item.source === "vision";
-      sourceSpan.className = isAuto ? "source-tag source-tag-yolo" : "source-tag";
-      if (item.source === "vision" && item.confidence !== null) {
-        sourceSpan.textContent = `Gemini Vision ${Math.round(item.confidence * 100)}%`;
-      } else if (item.source === "yolo" && item.confidence !== null) {
-        sourceSpan.textContent = `YOLOv8 ${Math.round(item.confidence * 100)}%`;
-      } else {
-        sourceSpan.textContent = "Manual";
-      }
-
-      info.append(nameSpan, sourceSpan);
+      info.append(nameSpan);
 
       const actions = document.createElement("div");
       actions.className = "ingredient-actions";
